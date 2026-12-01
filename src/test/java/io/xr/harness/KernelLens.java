@@ -4,8 +4,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -42,6 +45,17 @@ final class KernelLens {
           && cx <= x1 + CLIP_PAD_PT
           && cy >= y0 - CLIP_PAD_PT
           && cy <= y1 + CLIP_PAD_PT;
+    }
+
+    /**
+     * 段与框相交（基线落在框 y 带 ±pad 且横向 [segX0,segX1] 与框 x 带 overlap ±pad）——居中对齐下宽值
+     * 对称溢出域框是合法形态，中心判据会把溢出段误筛掉，夹取计数/范围用本判据。
+     */
+    boolean intersects(float segX0, float segX1, float baseline) {
+      return baseline >= y0 - CLIP_PAD_PT
+          && baseline <= y1 + CLIP_PAD_PT
+          && segX1 >= x0 - CLIP_PAD_PT
+          && segX0 <= x1 + CLIP_PAD_PT;
     }
   }
 
@@ -112,7 +126,7 @@ final class KernelLens {
       StringBuilder hay = new StringBuilder();
       for (int page = 1; page <= reader.getNumberOfPages(); page++) {
         for (Capture c : RectCaptureHandler.capturePage(reader, page)) {
-          if (rect.contains((c.x0 + c.x1) / 2.0, c.baseline)) {
+          if (rect.intersects(c.x0, c.x1, c.baseline)) {
             hay.append(c.text);
           }
         }
@@ -126,6 +140,97 @@ final class KernelLens {
         i += probe.length();
       }
       return n;
+    }
+  }
+
+  /**
+   * rect 夹取的值文本水平范围：几何命中（段与框相交）且与探针字面相关（共享 2-gram 或整含/ 整含于探针）的段，按基线分组，组内取 concat
+   * 含探针字面的最窄连续段窗（最小包含窗口）的首尾——居中断言用。
+   *
+   * <p>最小包含窗口防串扰：居中排版下邻域他域值的尾段可 1pt 触入本域夹取带（p0_dbz 实锤：他域「混排」段 x1=480.94 触入带 479.9），整组 concat
+   * 仍含探针但范围被拉低 9pt+；最窄窗口把串扰段排除在首尾之外。
+   *
+   * @return {minX0, maxX1}；无命中返回 {+MAX, -MAX} 由调用方判空
+   */
+  static float[] extentInRect(byte[] pdf, FieldRect rect, String needle) throws IOException {
+    List<Capture> window = minimalWindow(pdf, rect, needle);
+    return window == null
+        ? new float[] {Float.MAX_VALUE, -Float.MAX_VALUE}
+        : new float[] {window.get(0).x0, window.get(window.size() - 1).x1};
+  }
+
+  /**
+   * rect 夹取的值文本实际渲染字号：取最小包含窗口（同 {@link #extentInRect}）的段字号（值链各段同 Tf，不均即探针缺陷 fail-fast）。
+   *
+   * @return 渲染字号 pt
+   */
+  static float sizeInRect(byte[] pdf, FieldRect rect, String needle) throws IOException {
+    List<Capture> window = minimalWindow(pdf, rect, needle);
+    if (window == null) {
+      throw new IllegalStateException("值文本未被透镜捕获: " + needle);
+    }
+    float size = window.get(0).fontSize;
+    for (Capture c : window) {
+      if (Math.abs(c.fontSize - size) > 0.01f) {
+        throw new IllegalStateException("值链段字号不均（探针缺陷）: " + needle);
+      }
+    }
+    return size;
+  }
+
+  /**
+   * 最小包含窗口：rect 夹取（段与框相交）+ 探针相关性（2-gram 共享或整含/整含于）的段按基线分组，组内 x0 升序后按窗口宽升序找 concat
+   * 含探针字面（空白归一）的最窄连续段窗。
+   *
+   * @return 窗口段列表（阅读序）；无命中 null
+   */
+  private static List<Capture> minimalWindow(byte[] pdf, FieldRect rect, String needle)
+      throws IOException {
+    String compact = needle.replaceAll("\\s+", "");
+    Set<String> grams = new HashSet<>();
+    for (int i = 0; i + 2 <= compact.length(); i++) {
+      grams.add(compact.substring(i, i + 2));
+    }
+    try (PdfReader reader = new PdfReader(pdf)) {
+      Map<Float, List<Capture>> byBaseline = new TreeMap<>();
+      for (int page = 1; page <= reader.getNumberOfPages(); page++) {
+        for (Capture c : RectCaptureHandler.capturePage(reader, page)) {
+          if (!rect.intersects(c.x0, c.x1, c.baseline)) {
+            continue;
+          }
+          String s = c.text.replaceAll("\\s+", "");
+          if (s.isEmpty()) {
+            continue;
+          }
+          boolean related =
+              s.contains(compact)
+                  || compact.contains(s)
+                  || grams.stream().anyMatch(g -> s.contains(g));
+          if (!related) {
+            continue;
+          }
+          byBaseline
+              .computeIfAbsent(Math.round(c.baseline * 10f) / 10.0f, k -> new ArrayList<>())
+              .add(c);
+        }
+      }
+      for (List<Capture> group : byBaseline.values()) {
+        group.sort(Comparator.comparingDouble(c -> c.x0));
+        int n = group.size();
+        for (int len = 1; len <= n; len++) {
+          for (int i = 0; i + len <= n; i++) {
+            int j = i + len - 1;
+            StringBuilder sb = new StringBuilder();
+            for (int k = i; k <= j; k++) {
+              sb.append(group.get(k).text);
+            }
+            if (sb.toString().replaceAll("\\s+", "").contains(compact)) {
+              return group.subList(i, j + 1);
+            }
+          }
+        }
+      }
+      return null;
     }
   }
 

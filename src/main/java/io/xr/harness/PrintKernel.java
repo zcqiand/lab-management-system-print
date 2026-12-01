@@ -20,9 +20,9 @@ import org.openpdf.text.pdf.PdfStamper;
 /**
  * 报告渲染内核——填域 + 拍平 + 确定性（fn-ID: M01.F01.I01 填域 / M01.F01.I02 拍平与确定性）。
  *
- * <p>OpenPDF AcroForm 填域：逐域 setField（值）+ setFieldProperty（textsize 逐域字号） + 直写 widget dict
- * /Q=1（3.0.6 setFieldProperty 无 q 分支）+ addSubstitutionFont （CJK 子集字体，Identity-H 嵌入）。模板几何（widget
- * Rect）与 DA 字号由 OpenPDF 运行时自解析——域即 SSOT，不读 coords（R8）。
+ * <p>OpenPDF AcroForm 填域：逐域 setField（值）+ setFieldProperty（textsize 逐域字号） + 直写 /Q=1（widget dict 与
+ * merged 快照双写——merged 是构建期快照，setField 内 getAppearance 只读快照）+ addSubstitutionFont （CJK
+ * 子集字体，Identity-H 嵌入）。模板几何（widget Rect）与 DA 字号由 OpenPDF 运行时自解析——域即 SSOT，不读 coords（R8）。
  *
  * <p>拍平：{@code setFormFlattening(true)} 一键拍平（AP 并入页内容流，widget/AcroForm 清零，OpenPDF 库自带， 0
  * 双渲染）。备案：若目检不过，回退路线=按 getFieldPositions 逐域拓印 AP 流的手动拍平（P 实墨公式不复活）。
@@ -88,6 +88,12 @@ public final class PrintKernel {
       return new ListValue(List.copyOf(items));
     }
   }
+
+  /**
+   * 值文本默认字号（pt）——2026-12-01 目检字号红钉定。模板实测：静态标签 10.45pt（PyMuPDF span size）， text 域 DA 众数
+   * 10.5×68（与标签同档=目检红人群）；钉 9.0=比标签小半档，同时与模板自带 9pt 数字域同档。
+   */
+  static final float DEFAULT_VALUE_FONT_SIZE = 9.0f;
 
   /** CJK 字体资产 classpath 真源（Task 4 迁入）。 */
   public static final String FONT_RESOURCE = "/print/assets/fonts/NotoSerifSC-Regular.ttf";
@@ -182,6 +188,9 @@ public final class PrintKernel {
       if (!missing.isEmpty()) {
         throw new IllegalArgumentException("字段缺失于模板（fail-fast，禁兜底）: " + missing);
       }
+      // 值字号钉定基准：模板 text 域 DA /Tf 字号众数（boilerplate 默认档指纹）。取自未变形的模板——
+      // 须在任何 setFieldProperty 改 DA 之前，否则基准被自己的钉定污染。
+      float modalDa = modalDaSize(reader.getAcroFields(), textFields);
       ByteArrayOutputStream out = new ByteArrayOutputStream();
       try (PdfStamper stamper = new PdfStamper(reader, out)) {
         AcroFields form = stamper.getAcroFields();
@@ -191,21 +200,28 @@ public final class PrintKernel {
         form.addSubstitutionFont(cjk);
         for (Map.Entry<String, FieldValue> entry : fields.entrySet()) {
           String name = entry.getKey();
-          // 逐域字号：cfg 点名的域覆写 textsize（Float 形传入——setFieldProperty 契约）；
-          // 未点名的域不动 DA，自带字号全保留，不拍默认（R8）
+          // 逐域字号：cfg 点名的域覆写 textsize 最优先（Float 形传入——setFieldProperty 契约）；
+          // 未点名域走值字号钉定（2026-12-01 目检字号红）：DA 缺省/0 → 内核默认 9pt；
+          // DA=模板众数档（boilerplate 默认，10.5 与标签 10.45 同档=目检红人群）→ 钉内核默认取代
+          // boilerplate；非众数刻意 DA（9/12/16）保留不缩（R8「不拍默认」收窄为「不拍刻意 DA」）
           Double fs = cfg.daFontSizes().get(name);
           if (fs != null) {
             form.setFieldProperty(name, "textsize", Float.valueOf(fs.floatValue()), null);
+          } else {
+            float daSize = daTfSize(form.getFieldItem(name));
+            if (daSize <= 0 || Math.abs(daSize - modalDa) < 0.01f) {
+              form.setFieldProperty(name, "textsize", Float.valueOf(DEFAULT_VALUE_FONT_SIZE), null);
+            }
           }
-          // 水平居中（q=1）直写 widget dict /Q：
-          // q=1 centering: OpenPDF 3.0.6 setFieldProperty has NO "q" branch (javap dump:
-          // Object overload handles only textfont/textcolor/textsize/bgcolor/bordercolor;
-          // int overload only the flags family). Write /Q directly onto the widget dicts:
-          // appearance generation (decodeGenericDictionary) reads /Q from the widget dict,
-          // and setField regenerates the AP afterwards in this same loop body.
+          // 水平居中（q=1）直写 /Q：widget dict 与 merged 快照双写。
+          // 关键指纹（Task 6 修复轮实锤）：Item.merged 是 AcroFields 构建期一次性合成的快照
+          // （load 期 dic.mergeDifferent(top)，之后不重算）——setField 内 getAppearance(merged)
+          // 读的是这份快照；只写 widget dict 时快照无 /Q，AP 按默认左对齐生成（dict 回读假绿）。
+          // widget 侧的 /Q 仍要写：拍平后 /Q 随 dict 进产物，外部阅读器排版语义同源。
           AcroFields.Item item = form.getFieldItem(name);
           for (int i = 0; i < item.size(); i++) {
             item.getWidget(i).put(PdfName.Q, new PdfNumber(1));
+            item.getMerged(i).put(PdfName.Q, new PdfNumber(1));
           }
           boolean ok = form.setField(name, renderValue(entry.getValue()));
           if (!ok) {
@@ -377,6 +393,45 @@ public final class PrintKernel {
       return sb.toString();
     }
     throw new IllegalArgumentException("未知 FieldValue 类型（fail-fast）: " + value.getClass());
+  }
+
+  /**
+   * 模板 text 域 DA /Tf 字号众数（boilerplate 默认档指纹）。并列时取字号更小者——跨 JVM 确定性（与本仓 确定性链同源纪律：不依赖 getAllFields 的
+   * HashMap 键序）。全模板 DA 缺省/0 → 返回 -1（无众数档，钉定只作用于缺省域）。
+   */
+  static float modalDaSize(AcroFields form, List<String> textFields) {
+    Map<Float, Integer> hist = new HashMap<>();
+    float best = -1f;
+    int bestN = 0;
+    for (String name : textFields) {
+      float s = daTfSize(form.getFieldItem(name));
+      if (s <= 0) {
+        continue;
+      }
+      int n = hist.merge(s, 1, Integer::sum);
+      if (n > bestN || (n == bestN && s < best)) {
+        bestN = n;
+        best = s;
+      }
+    }
+    return best;
+  }
+
+  /** 域 merged dict DA /Tf 的字号；DA 缺省或无 /Tf 或字号 ≤0 → -1。 */
+  static float daTfSize(AcroFields.Item item) {
+    if (item == null || item.size() == 0) {
+      return -1f;
+    }
+    org.openpdf.text.pdf.PdfString da =
+        item.getMerged(0).getAsString(org.openpdf.text.pdf.PdfName.DA);
+    String s = da == null ? "" : da.toString();
+    java.util.regex.Matcher m =
+        java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)\\s+Tf").matcher(s);
+    if (!m.find()) {
+      return -1f;
+    }
+    float size = Float.parseFloat(m.group(1));
+    return size > 0 ? size : -1f;
   }
 
   /** 模板全部 text 域名（AcroFields 全量枚举过滤）。 */

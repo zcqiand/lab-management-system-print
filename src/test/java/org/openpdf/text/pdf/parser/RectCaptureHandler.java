@@ -3,6 +3,7 @@ package org.openpdf.text.pdf.parser;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import org.openpdf.text.pdf.CMapAwareDocumentFont;
 import org.openpdf.text.pdf.PdfDictionary;
 import org.openpdf.text.pdf.PdfName;
 import org.openpdf.text.pdf.PdfReader;
@@ -46,15 +47,29 @@ public class RectCaptureHandler extends PdfContentTextExtractor {
   void displayPdfString(PdfString string) {
     ParsedText info = ParsedText.create(string, graphicsState(), textMatrix);
     Vector start = info.getStartPoint();
-    Vector end = info.getEndPoint();
-    captures.add(
-        new Capture(
-            decodeViaFont(string),
-            start.get(0),
-            start.get(1),
-            end.get(0),
-            graphicsState().getFontSize()));
-    super.displayPdfString(string);
+    String decoded = decodeViaFont(string);
+    // ParsedText 的宽度对 CID run 退化（宽度按原始字节逐字节查 metrics，2 字节 CID 全 miss → 宽 0）——
+    // 既毒害本段 x1，更毒害 textMatrix 前进量：父类 displayPdfString 按
+    // getUnscaledTextWidth（=getStringWidth(getFontCodes())，同源退化）前进 → CJK 段后 textMatrix 原地踏步，
+    // 同串后继段（字体切换拆段）x0 全体左移（居中断言 bgbh 值0混排：0 与 值 同 x0，漏 9pt 前进）。
+    // 解码后 unicode 逐字取宽（DocumentFont.metrics 以 unicode 为键，fillMetrics 实证）自算本段宽与前进量，
+    // 公式与 ParsedText.getStringWidth 同形（fontSize/characterSpacing/wordSpacing/horizontalScaling
+    // 全保留）。
+    CMapAwareDocumentFont font = graphicsState().getFont();
+    float fontSize = graphicsState().getFontSize();
+    float width = 0f;
+    for (int k = 0; k < decoded.length(); k++) {
+      char c = decoded.charAt(k);
+      float w = font.getWidth(c) / 1000f;
+      float wordSpacing = Character.isSpaceChar(c) ? graphicsState().getWordSpacing() : 0f;
+      width +=
+          (w * fontSize + graphicsState().getCharacterSpacing() + wordSpacing)
+              * graphicsState().getHorizontalScaling();
+    }
+    captures.add(new Capture(decoded, start.get(0), start.get(1), start.get(0) + width, fontSize));
+    // 不调 super：其前进量取 getFontCodes() 的退化宽（本覆写的存在理由）。contextNames 侧由
+    // capturePage 显式 push/pop 维持，textFragments 不消费（assembler 结果本透镜不读）。
+    textMatrix = new Matrix(width, 0).multiply(textMatrix);
   }
 
   /**

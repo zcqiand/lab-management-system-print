@@ -254,7 +254,7 @@ class PrintKernelFillTest {
     assertEquals(daFontSize(template, untouched), daFontSize(out, untouched), 0.001f, "未覆写域不受影响");
   }
 
-  // —— ③ 水平居中：q=1 落 merged dict ——
+  // —— ③ 水平居中：q=1 落 merged dict，且值文本在域框内实际居中（AP 语义，非 dict 假绿） ——
 
   @Test
   @Fn({"M01.F01.I01"})
@@ -272,6 +272,41 @@ class PrintKernelFillTest {
       }
     } finally {
       reader.close();
+    }
+  }
+
+  /**
+   * 居中 AP 语义断言：拍平产物中值文本的 x 中心 ≈ 域框 x 中心（±2pt 容差），89 域全断言。
+   *
+   * <p>指纹防线：/Q 落 widget dict 但 AcroFields 构建期的 merged 快照不重算（load 期 mergeDifferent 一次性合成）→ setField
+   * 内 getAppearance(merged) 读不到 /Q → AP 按默认左对齐生成——dict 回读断言 （新 reader 重建快照可见
+   * /Q）绿而版面仍左对齐的假绿，正是本测试抓的形态（目检红翻案实锤）。
+   */
+  @Test
+  @Fn({"M01.F01.I01"})
+  void valuesRenderHorizontallyCenteredInRects() throws IOException {
+    byte[] template = templateBytes();
+    List<String> names = textFieldNames(template);
+    Map<String, KernelLens.FieldRect> rects = KernelLens.fieldRects(template);
+    byte[] out =
+        PrintKernel.renderReport(template, KernelLens.fill89(), new PrintKernel.TemplateConfig());
+    assertEquals(89, names.size(), "资产契约面：105 模板 89 个 text 域");
+    for (int i = 0; i < names.size(); i++) {
+      String name = names.get(i);
+      KernelLens.FieldRect rect = rects.get(name);
+      float[] ext = KernelLens.extentInRect(out, rect, "值" + i + "混排");
+      assertTrue(ext[0] <= ext[1], "域 " + name + " 的值未被透镜捕获（rect 夹取 0 命中）");
+      double textCenter = (ext[0] + ext[1]) / 2.0;
+      double rectCenter = (rect.x0() + rect.x1()) / 2.0;
+      assertTrue(
+          Math.abs(textCenter - rectCenter) <= 2.0,
+          "域 "
+              + name
+              + " 值文本 x 中心 "
+              + textCenter
+              + " 偏离域框中心 "
+              + rectCenter
+              + "（q=1 居中未在 AP 生效，左对齐指纹）");
     }
   }
 
@@ -301,6 +336,60 @@ class PrintKernelFillTest {
         "CJK 值「混凝土C30」不可提取（ToUnicode 断裂指纹）");
     assertEquals(
         1, KernelLens.countInRect(flat, rects.get("sylr"), cjk2), "CJK 值「质检部」不可提取（ToUnicode 断裂指纹）");
+  }
+
+  // —— ⑤ 值字号：模板 boilerplate DA 众数档取代为内核默认 9pt（比标签实测 10.45 小半档），刻意分档保留 ——
+
+  /**
+   * 值字号断言（2026-12-01 目检字号红：值比模板标签大一号，用户令调小）。
+   *
+   * <p>模板实测（PyMuPDF span size / DA 探针）：静态标签 10.45pt；text 域 DA 分布 68×10.5（boilerplate
+   * 众数档，与标签同档即目检红人群）、19×9.0、1×12（jgmc）、1×16（bgmc）。内核钉定：默认 9pt（比 10.45 小半档） 作用于 DA 缺省/0 域 ∪ 模板 DA
+   * 众数档域（取代 boilerplate）；非众数刻意 DA（12/16）保留；TemplateConfig.daFontSizes 逐域覆盖最优先（R8 形状不动）。断言面=拍平产物透镜
+   * span size（渲染语义，非 dict 假绿）。
+   *
+   * <p><b>红→绿证据</b>：初版抽查域误取 bgbh——DA 探针实锤 bgbh 属 19 个 DA=9.0 域（本就在目标字号）， 测试首跑即绿=无效红样本；换
+   * p0_cxrq/p1_dbz（DA10.5 众数档真红人群）后取红。
+   */
+  @Test
+  @Fn({"M01.F01.I01"})
+  void valuesRenderAtPinnedDefaultFontSize() throws IOException {
+    byte[] template = templateBytes();
+    Map<String, PrintKernel.FieldValue> fills = KernelLens.fill89();
+    Map<String, KernelLens.FieldRect> rects = KernelLens.fieldRects(template);
+    // 代表域抽查：p0_cxrq=众数档 10.5（→9）、bgmc=16/jgmc=12（刻意大字号保留）、wtdw=cfg 覆盖
+    byte[] out = PrintKernel.renderReport(template, fills, new PrintKernel.TemplateConfig());
+    assertEquals(
+        9.0f,
+        KernelLens.sizeInRect(out, rects.get("p0_cxrq"), fillText(fills, "p0_cxrq")),
+        "众数档域（DA10.5）值字号须钉 9pt（标签实测 10.45 小半档）");
+    assertEquals(
+        9.0f,
+        KernelLens.sizeInRect(out, rects.get("p1_dbz"), fillText(fills, "p1_dbz")),
+        "众数档域（DA10.5）值字号须钉 9pt（第二抽查域）");
+    assertEquals(
+        16.0f,
+        KernelLens.sizeInRect(out, rects.get("bgmc"), fillText(fills, "bgmc")),
+        "刻意大字号域（DA16）保留不缩");
+    assertEquals(
+        12.0f,
+        KernelLens.sizeInRect(out, rects.get("jgmc"), fillText(fills, "jgmc")),
+        "刻意大字号域（DA12）保留不缩");
+    // cfg 覆盖按实渲染生效（R8 语义不动）
+    Map<String, PrintKernel.FieldValue> overrideFields =
+        Map.of("wtdw", PrintKernel.FieldValue.of("覆盖值锚"));
+    byte[] overridden =
+        PrintKernel.renderReport(
+            template, overrideFields, new PrintKernel.TemplateConfig(Map.of("wtdw", 11.0)));
+    assertEquals(
+        11.0f,
+        KernelLens.sizeInRect(overridden, rects.get("wtdw"), "覆盖值锚"),
+        "cfg.daFontSizes 逐域覆盖按实渲染生效");
+  }
+
+  /** fill89 表里指定域的探针值字面。 */
+  private static String fillText(Map<String, PrintKernel.FieldValue> fills, String name) {
+    return ((PrintKernel.FieldValue.TextValue) fills.get(name)).value();
   }
 
   // —— 值类型：Number / List 收敛 ——
