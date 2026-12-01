@@ -1,0 +1,514 @@
+{
+    "_meta":  {
+                  "unit":  "pt",
+                  "origin":  "bottom-left",
+                  "note":  "x/y in points. Coordinates are read from a single-char marker (each {tag} is replaced by U+00A4 before reading, then deleted): y = PageHeight - marker_line_top - 0.8*fontSize (baseline approximation); x = marker start (labeled cell: right after the label; pure cell: cell-centered single char - the build script re-derives cell geometry from cellLeft/cellWidth for cell-mode fields, so marker x is informational there). width = refined per tag: pure value cells take the whole cell width; labeled/out-of-table tags take distance to the next same-row cell left edge (marker-true positions, +/-2pt), capped. Cell-mode contract keys (pure value cells only): height = table cell height in pt (wdUndefined/invalid -\u003e omitted -\u003e baseline mode at build); cellLeft/cellWidth = whole-cell horizontal bounds; hAlign = first-paragraph alignment (0 left / 1 center / 2 right); vAlign = cell vertical alignment (0 top / 1 center / 2 bottom). page is 1-based.",
+                  "source":  "108_砂浆抗压强度检测报告.docx",
+                  "pageHeightPt":  841.9,
+                  "placeholderCount":  37,
+                  "generatedAt":  "2026-12-02T03:03:08.3531140+08:00"
+              },
+    "jgmc":  {
+                 "page":  1,
+                 "x":  295.8,
+                 "y":  744.55,
+                 "width":  450,
+                 "fontSize":  12,
+                 "cellLeft":  283.8,
+                 "cellWidth":  450,
+                 "hAlign":  1,
+                 "vAlign":  1,
+                 "colCellIdx":  0,
+                 "colCells":  10,
+                 "colStart":  0,
+                 "gridSpan":  2,
+                 "rowBounds":  [
+                                   0,
+                                   2
+                               ]
+             },
+    "bgmc":  {
+                 "page":  1,
+                 "x":  293.75,
+                 "y":  721.2,
+                 "width":  450,
+                 "fontSize":  16,
+                 "cellLeft":  277.6,
+                 "cellWidth":  450,
+                 "hAlign":  1,
+                 "vAlign":  1,
+                 "colCellIdx":  1,
+                 "colCells":  10,
+                 "colStart":  0,
+                 "gridSpan":  2,
+                 "rowBounds":  [
+                                   0,
+                                   2
+                               ]
+             },
+    "wtdw":  {
+                 "page":  1,
+                 "x":  127.2,
+                 "y":  695.6,
+                 "width":  180,
+                 "fontSize":  9
+             },
+    "bgbh":  {
+                 "page":  1,
+                 "x":  352.2,
+                 "y":  695.6,
+                 "width":  180,
+                 "fontSize":  9
+             },
+    "gcmc":  {
+                 "page":  1,
+                 "x":  127.2,
+                 "y":  680,
+                 "width":  405,
+                 "fontSize":  9
+             },
+    "sgdw":  {
+                 "page":  1,
+                 "x":  127.2,
+                 "y":  664.4,
+                 "width":  180,
+                 "fontSize":  9
+             },
+    "sylr":  {
+                 "page":  1,
+                 "x":  352.2,
+                 "y":  664.4,
+                 "width":  180,
+                 "fontSize":  9
+             },
+    "jzdw":  {
+                 "page":  1,
+                 "x":  127.2,
+                 "y":  648.8,
+                 "width":  180,
+                 "fontSize":  9
+             },
+    "jzr":  {
+                "page":  1,
+                "x":  343.2,
+                "y":  648.8,
+                "width":  189,
+                "fontSize":  9
+            },
+    "ypms":  {
+                 "page":  1,
+                 "x":  127.2,
+                 "y":  633.2,
+                 "width":  180,
+                 "fontSize":  9
+             },
+    "sccj":  {
+                 "page":  1,
+                 "x":  352.2,
+                 "y":  633.2,
+                 "width":  180,
+                 "fontSize":  9
+             },
+    "jcyj":  {
+                 "page":  1,
+                 "x":  127.2,
+                 "y":  617.6,
+                 "width":  180,
+                 "fontSize":  9
+             },
+    "jcbl":  {
+                 "page":  1,
+                 "x":  352.2,
+                 "y":  617.6,
+                 "width":  180,
+                 "fontSize":  9
+             },
+    "zysb":  {
+                 "page":  1,
+                 "x":  127.2,
+                 "y":  602,
+                 "width":  180,
+                 "fontSize":  9
+             },
+    "jcdz":  {
+                 "page":  1,
+                 "x":  352.2,
+                 "y":  602,
+                 "width":  180,
+                 "fontSize":  9
+             },
+    "yply":  {
+                 "page":  1,
+                 "x":  127.2,
+                 "y":  586.4,
+                 "width":  180,
+                 "fontSize":  9
+             },
+    "jchj":  {
+                 "page":  1,
+                 "x":  352.2,
+                 "y":  586.4,
+                 "width":  180,
+                 "fontSize":  9
+             },
+    "ybbh":  {
+                 "page":  1,
+                 "x":  120.3,
+                 "y":  513.75,
+                 "width":  46.35,
+                 "fontSize":  10.5,
+                 "height":  22.7,
+                 "cellLeft":  85.7,
+                 "cellWidth":  46.35,
+                 "hAlign":  1,
+                 "vAlign":  1,
+                 "colCellIdx":  1,
+                 "colCells":  2,
+                 "colStart":  0,
+                 "gridSpan":  1,
+                 "rowBounds":  [
+                                   0,
+                                   1,
+                                   2,
+                                   3,
+                                   4,
+                                   5,
+                                   6,
+                                   7,
+                                   8,
+                                   9,
+                                   10
+                               ]
+             },
+    "gcbw":  {
+                 "page":  1,
+                 "x":  158.7,
+                 "y":  513.45,
+                 "width":  69.1,
+                 "fontSize":  10.5,
+                 "height":  22.7,
+                 "cellLeft":  148.8,
+                 "cellWidth":  69.1,
+                 "hAlign":  1,
+                 "vAlign":  1,
+                 "colCellIdx":  1,
+                 "colCells":  2,
+                 "colStart":  1,
+                 "gridSpan":  1,
+                 "rowBounds":  [
+                                   0,
+                                   1,
+                                   2,
+                                   3,
+                                   4,
+                                   5,
+                                   6,
+                                   7,
+                                   8,
+                                   9,
+                                   10
+                               ]
+             },
+    "sjdj":  {
+                 "page":  1,
+                 "x":  210.45,
+                 "y":  513.45,
+                 "width":  34.45,
+                 "fontSize":  10.5,
+                 "height":  22.7,
+                 "cellLeft":  205.15,
+                 "cellWidth":  34.45,
+                 "hAlign":  1,
+                 "vAlign":  1,
+                 "colCellIdx":  1,
+                 "colCells":  2,
+                 "colStart":  2,
+                 "gridSpan":  1,
+                 "rowBounds":  [
+                                   0,
+                                   1,
+                                   2,
+                                   3,
+                                   4,
+                                   5,
+                                   6,
+                                   7,
+                                   8,
+                                   9,
+                                   10
+                               ]
+             },
+    "gccm":  {
+                 "page":  1,
+                 "x":  253.5,
+                 "y":  513.45,
+                 "width":  51.6,
+                 "fontSize":  10.5,
+                 "height":  22.7,
+                 "cellLeft":  243.5,
+                 "cellWidth":  51.6,
+                 "hAlign":  1,
+                 "vAlign":  1,
+                 "colCellIdx":  1,
+                 "colCells":  2,
+                 "colStart":  3,
+                 "gridSpan":  1,
+                 "rowBounds":  [
+                                   0,
+                                   1,
+                                   2,
+                                   3,
+                                   4,
+                                   5,
+                                   6,
+                                   7,
+                                   8,
+                                   9,
+                                   10
+                               ]
+             },
+    "cxrq":  {
+                 "page":  1,
+                 "x":  295.05,
+                 "y":  513.45,
+                 "width":  31.55,
+                 "fontSize":  10.5,
+                 "height":  22.7,
+                 "cellLeft":  287.75,
+                 "cellWidth":  31.55,
+                 "hAlign":  1,
+                 "vAlign":  1,
+                 "colCellIdx":  1,
+                 "colCells":  2,
+                 "colStart":  4,
+                 "gridSpan":  1,
+                 "rowBounds":  [
+                                   0,
+                                   1,
+                                   2,
+                                   3,
+                                   4,
+                                   5,
+                                   6,
+                                   7,
+                                   8,
+                                   9,
+                                   10
+                               ]
+             },
+    "jcrq":  {
+                 "page":  1,
+                 "x":  328.4,
+                 "y":  513.45,
+                 "width":  35.15,
+                 "fontSize":  10.5,
+                 "height":  22.7,
+                 "cellLeft":  322.25,
+                 "cellWidth":  35.15,
+                 "hAlign":  1,
+                 "vAlign":  1,
+                 "colCellIdx":  1,
+                 "colCells":  2,
+                 "colStart":  5,
+                 "gridSpan":  1,
+                 "rowBounds":  [
+                                   0,
+                                   1,
+                                   2,
+                                   3,
+                                   4,
+                                   5,
+                                   6,
+                                   7,
+                                   8,
+                                   9,
+                                   10
+                               ]
+             },
+    "lq":  {
+               "page":  1,
+               "x":  360.35,
+               "y":  513.45,
+               "width":  28.7,
+               "fontSize":  10.5,
+               "height":  22.7,
+               "cellLeft":  358.35,
+               "cellWidth":  28.7,
+               "hAlign":  1,
+               "vAlign":  1,
+               "colCellIdx":  1,
+               "colCells":  2,
+               "colStart":  6,
+               "gridSpan":  1,
+               "rowBounds":  [
+                                 0,
+                                 1,
+                                 2,
+                                 3,
+                                 4,
+                                 5,
+                                 6,
+                                 7,
+                                 8,
+                                 9,
+                                 10
+                             ]
+           },
+    "yhtj":  {
+                 "page":  1,
+                 "x":  395.15,
+                 "y":  513.45,
+                 "width":  40.9,
+                 "fontSize":  10.5,
+                 "height":  22.7,
+                 "cellLeft":  389.15,
+                 "cellWidth":  40.9,
+                 "hAlign":  1,
+                 "vAlign":  1,
+                 "colCellIdx":  1,
+                 "colCells":  2,
+                 "colStart":  7,
+                 "gridSpan":  1,
+                 "rowBounds":  [
+                                   0,
+                                   1,
+                                   2,
+                                   3,
+                                   4,
+                                   5,
+                                   6,
+                                   7,
+                                   8,
+                                   9,
+                                   10
+                               ]
+             },
+    "kyqd":  {
+                 "page":  1,
+                 "x":  441.8,
+                 "y":  513.45,
+                 "width":  52.4,
+                 "fontSize":  10.5,
+                 "height":  22.7,
+                 "cellLeft":  433,
+                 "cellWidth":  52.4,
+                 "hAlign":  1,
+                 "vAlign":  1,
+                 "colCellIdx":  1,
+                 "colCells":  2,
+                 "colStart":  8,
+                 "gridSpan":  1,
+                 "rowBounds":  [
+                                   0,
+                                   1,
+                                   2,
+                                   3,
+                                   4,
+                                   5,
+                                   6,
+                                   7,
+                                   8,
+                                   9,
+                                   10
+                               ]
+             },
+    "dbz":  {
+                "page":  1,
+                "x":  481.9,
+                "y":  516.6,
+                "width":  54.95,
+                "fontSize":  10.5,
+                "height":  22.7,
+                "cellLeft":  474.85,
+                "cellWidth":  54.95,
+                "hAlign":  1,
+                "vAlign":  1,
+                "colCellIdx":  1,
+                "colCells":  2,
+                "colStart":  9,
+                "gridSpan":  1,
+                "rowBounds":  [
+                                  0,
+                                  1,
+                                  2,
+                                  3,
+                                  4,
+                                  5,
+                                  6,
+                                  7,
+                                  8,
+                                  9,
+                                  10
+                              ]
+            },
+    "pz":  {
+               "page":  1,
+               "x":  116.15,
+               "y":  479.65,
+               "width":  76.45,
+               "fontSize":  9
+           },
+    "sh":  {
+               "page":  1,
+               "x":  219.6,
+               "y":  479.65,
+               "width":  83.4,
+               "fontSize":  9
+           },
+    "jc":  {
+               "page":  1,
+               "x":  330,
+               "y":  479.65,
+               "width":  73.65,
+               "fontSize":  9
+           },
+    "qfrq":  {
+                 "page":  1,
+                 "x":  449.5,
+                 "y":  464.05,
+                 "width":  83.75,
+                 "fontSize":  9
+             },
+    "zcdz":  {
+                 "page":  2,
+                 "x":  141.8,
+                 "y":  715,
+                 "width":  430.9,
+                 "fontSize":  10.5
+             },
+    "jcnlcdz":  {
+                    "page":  2,
+                    "x":  183.8,
+                    "y":  700.8,
+                    "width":  430.9,
+                    "fontSize":  10.5
+                },
+    "yzbm":  {
+                 "page":  2,
+                 "x":  141.8,
+                 "y":  686.55,
+                 "width":  430.9,
+                 "fontSize":  10.5
+             },
+    "lxdh":  {
+                 "page":  2,
+                 "x":  141.8,
+                 "y":  672.35,
+                 "width":  430.9,
+                 "fontSize":  10.5
+             },
+    "dzxx":  {
+                 "page":  2,
+                 "x":  141.8,
+                 "y":  658.1,
+                 "width":  430.9,
+                 "fontSize":  10.5
+             },
+    "zzszsbh":  {
+                    "page":  2,
+                    "x":  162.8,
+                    "y":  643.9,
+                    "width":  430.9,
+                    "fontSize":  10.5
+                }
+}

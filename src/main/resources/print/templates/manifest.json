@@ -8,6 +8,14 @@
     "titleField": "bgbh"
   },
   {
+    "code": "101",
+    "fileName": "101_水泥检测报告.pdf",
+    "name": "水泥检测报告",
+    "version": 1,
+    "pageCenterTags": ["jgmc", "bgmc"],
+    "titleField": "bgbh"
+  },
+  {
     "code": "102-1",
     "fileName": "102_钢筋力学性能、工艺性能、重量偏差检测报告.pdf",
     "name": "钢筋力学性能、工艺性能、重量偏差检测报告",
@@ -16,9 +24,49 @@
     "titleField": "bgbh"
   },
   {
+    "code": "102-2",
+    "fileName": "102_钢筋机械连接接头检测报告.pdf",
+    "name": "钢筋机械连接接头检测报告",
+    "version": 1,
+    "pageCenterTags": ["bgmc"],
+    "titleField": "bgbh"
+  },
+  {
+    "code": "102-3",
+    "fileName": "102_钢筋焊接接头检测报告.pdf",
+    "name": "钢筋焊接接头检测报告",
+    "version": 1,
+    "pageCenterTags": ["jgmc", "bgmc"],
+    "titleField": "bgbh"
+  },
+  {
     "code": "103-1",
     "fileName": "103_建设用砂检测报告.pdf",
     "name": "建设用砂检测报告",
+    "version": 1,
+    "pageCenterTags": ["jgmc", "bgmc"],
+    "titleField": "bgbh"
+  },
+  {
+    "code": "103-2",
+    "fileName": "103_建设用碎（卵）石检测报告.pdf",
+    "name": "建设用碎（卵）石检测报告",
+    "version": 1,
+    "pageCenterTags": ["jgmc", "bgmc"],
+    "titleField": "bgbh"
+  },
+  {
+    "code": "103-3",
+    "fileName": "103_普通混凝土用砂检测报告.pdf",
+    "name": "普通混凝土用砂检测报告",
+    "version": 1,
+    "pageCenterTags": ["jgmc", "bgmc"],
+    "titleField": "bgbh"
+  },
+  {
+    "code": "103-4",
+    "fileName": "103_普通混凝土用碎（卵）石检测报告.pdf",
+    "name": "普通混凝土用碎（卵）石检测报告",
     "version": 1,
     "pageCenterTags": ["jgmc", "bgmc"],
     "titleField": "bgbh"
@@ -80,6 +128,14 @@
     "titleField": "bgbh"
   },
   {
+    "code": "105-3",
+    "fileName": "105_混凝土拌合用水检测报告.pdf",
+    "name": "混凝土拌合用水检测报告",
+    "version": 1,
+    "pageCenterTags": ["bgmc"],
+    "titleField": "bgbh"
+  },
+  {
     "code": "106-1",
     "fileName": "106_混凝土外加剂检测报告.pdf",
     "name": "混凝土外加剂检测报告",
@@ -115,6 +171,14 @@
     "code": "108-1",
     "fileName": "108_建筑砂浆检测报告.pdf",
     "name": "建筑砂浆检测报告",
+    "version": 1,
+    "pageCenterTags": ["jgmc", "bgmc"],
+    "titleField": "bgbh"
+  },
+  {
+    "code": "108-2",
+    "fileName": "108_砂浆抗压强度检测报告.pdf",
+    "name": "砂浆抗压强度检测报告",
     "version": 1,
     "pageCenterTags": ["jgmc", "bgmc"],
     "titleField": "bgbh"
