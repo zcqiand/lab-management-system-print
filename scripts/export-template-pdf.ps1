@@ -1,8 +1,8 @@
 ﻿# export-template-pdf.ps1
 # Word COM export pipeline for report blank templates.
-# Input : src/data/templates/<BaseName>.docx
-# Output: src/data/templates/<BaseName>.pdf          (placeholders stripped, layout untouched)
-#         src/data/templates/<BaseName>.coords.json  (placeholder coordinates, PDF origin bottom-left)
+# Input : src/main/resources/print/templates/<BaseName>.docx
+# Output: src/main/resources/print/templates/<BaseName>.pdf          (placeholders stripped, layout untouched)
+#         src/main/resources/print/templates/<BaseName>.coords.json  (placeholder coordinates, PDF origin bottom-left)
 #
 # Order matters: collect coordinates FIRST, then delete placeholders, then export PDF.
 # Reversing the order would leave literal "{tag}" text in the PDF.

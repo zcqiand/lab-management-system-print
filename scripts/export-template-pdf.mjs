@@ -4,8 +4,8 @@
 //
 // Runs scripts/export-template-pdf.ps1 (Word COM automation) with a hard 60s timeout.
 // Prints the two artifact paths to stdout on success:
-//   src/data/templates/<basename>.pdf
-//   src/data/templates/<basename>.coords.json
+//   src/main/resources/print/templates/<basename>.pdf
+//   src/main/resources/print/templates/<basename>.coords.json
 //
 // Exit codes: 0 ok / 1 usage or export failure / 2 timeout (WINWORD residue killed)
 

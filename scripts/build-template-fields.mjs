@@ -1,7 +1,7 @@
 // M03.F09.I03（v2 AcroForm 翻案批，任务 9）：
 //   coords.json + 背景 PDF → 单件 AcroForm 模板 PDF（版式 + 域一体）。
 // coords.json 是建库期中间件（export-template-pdf.mjs 产物），本脚本据它建域后
-// 覆写写回 src/data/templates/<basename>.pdf——单件正式件，coords 不分发运行时。
+// 覆写写回 src/main/resources/print/templates/<basename>.pdf——单件正式件，coords 不分发运行时。
 //
 // 探针纪律（_work/probe-acroform-v2.mjs 目检过，设计文档 v2 节）：
 //   - 先 addToPage（空值）再写值/外观——反序触发内置外观生成，WinAnsi 编 CJK 炸
