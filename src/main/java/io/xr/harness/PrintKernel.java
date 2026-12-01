@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import org.openpdf.text.pdf.AcroFields;
 import org.openpdf.text.pdf.BaseFont;
+import org.openpdf.text.pdf.PdfArray;
 import org.openpdf.text.pdf.PdfName;
 import org.openpdf.text.pdf.PdfNumber;
 import org.openpdf.text.pdf.PdfReader;
@@ -47,18 +48,26 @@ public final class PrintKernel {
   private PrintKernel() {}
 
   /**
-   * 模板配置（R8：无 layout config）。
+   * 模板配置（R8 形状 + R17 页心居中名单分量）。
    *
    * @param daFontSizes 逐域字号可选覆盖（域名 → pt）。DA 自带字号全保留，不拍默认—— 只覆写本表点名的域。
+   * @param pageCenterTags 页心居中域名单（可选；语义=nextjs pdfReportRender.ts PAGE_CENTER_TAGS：Rect 横向归一化整页宽带
+   *     [0,pageW] 后行宽在页宽内居中，轴=页心）。名单内域不在模板 → renderReport fail-fast。
    */
-  public record TemplateConfig(Map<String, Double> daFontSizes) {
+  public record TemplateConfig(Map<String, Double> daFontSizes, List<String> pageCenterTags) {
 
     public TemplateConfig {
       daFontSizes = daFontSizes == null ? Map.of() : Map.copyOf(daFontSizes);
+      pageCenterTags = pageCenterTags == null ? List.of() : List.copyOf(pageCenterTags);
+    }
+
+    /** 兼容构造（R8 调用形不变：只给字号覆盖）。 */
+    public TemplateConfig(Map<String, Double> daFontSizes) {
+      this(daFontSizes, List.of());
     }
 
     public TemplateConfig() {
-      this(Map.of());
+      this(Map.of(), List.of());
     }
   }
 
@@ -188,6 +197,12 @@ public final class PrintKernel {
       if (!missing.isEmpty()) {
         throw new IllegalArgumentException("字段缺失于模板（fail-fast，禁兜底）: " + missing);
       }
+      List<String> unknownTags = new ArrayList<>(cfg.pageCenterTags());
+      unknownTags.removeAll(textFields);
+      if (!unknownTags.isEmpty()) {
+        throw new IllegalArgumentException(
+            "pageCenterTags 含模板不存在的域（fail-fast，禁兜底）: " + unknownTags);
+      }
       // 值字号钉定基准：模板 text 域 DA /Tf 字号众数（boilerplate 默认档指纹）。取自未变形的模板——
       // 须在任何 setFieldProperty 改 DA 之前，否则基准被自己的钉定污染。
       float modalDa = modalDaSize(reader.getAcroFields(), textFields);
@@ -213,15 +228,24 @@ public final class PrintKernel {
               form.setFieldProperty(name, "textsize", Float.valueOf(DEFAULT_VALUE_FONT_SIZE), null);
             }
           }
-          // 水平居中（q=1）直写 /Q：widget dict 与 merged 快照双写。
-          // 关键指纹（Task 6 修复轮实锤）：Item.merged 是 AcroFields 构建期一次性合成的快照
-          // （load 期 dic.mergeDifferent(top)，之后不重算）——setField 内 getAppearance(merged)
-          // 读的是这份快照；只写 widget dict 时快照无 /Q，AP 按默认左对齐生成（dict 回读假绿）。
-          // widget 侧的 /Q 仍要写：拍平后 /Q 随 dict 进产物，外部阅读器排版语义同源。
-          AcroFields.Item item = form.getFieldItem(name);
-          for (int i = 0; i < item.size(); i++) {
-            item.getWidget(i).put(PdfName.Q, new PdfNumber(1));
-            item.getMerged(i).put(PdfName.Q, new PdfNumber(1));
+          // 页心居中（R17，轮 2 翻案）：仅 cfg.pageCenterTags 名单内域（nextjs PAGE_CENTER_TAGS 语义逐字）——
+          // Rect 横向归一化整页宽带 [0,pageW]（jgmc 建库遗留 Rect [301.2,751.2] 超页宽，rect 中心居中把值推到
+          // 页右侧，2026-12-01 目检红二实锤），再 /Q=1 widget dict 与 merged 快照双写（快照指纹承轮 1）。
+          // 行宽在页宽内居中 → 行中心=页心。其余域不写 /Q，回落模板 DA 默认左对齐（用户令：只居中名单内两域）。
+          if (cfg.pageCenterTags().contains(name)) {
+            float[] pos = form.getFieldPositions(name);
+            if (pos == null || pos.length < 5) {
+              throw new IllegalStateException("页心居中域 rect 缺失（fail-fast，禁兜底）: " + name);
+            }
+            float pageW = reader.getPageSize((int) pos[0]).getWidth();
+            PdfArray band = new PdfArray(new float[] {0f, pos[2], pageW, pos[4]});
+            AcroFields.Item item = form.getFieldItem(name);
+            for (int i = 0; i < item.size(); i++) {
+              item.getWidget(i).put(PdfName.RECT, band);
+              item.getMerged(i).put(PdfName.RECT, band);
+              item.getWidget(i).put(PdfName.Q, new PdfNumber(1));
+              item.getMerged(i).put(PdfName.Q, new PdfNumber(1));
+            }
           }
           boolean ok = form.setField(name, renderValue(entry.getValue()));
           if (!ok) {

@@ -73,7 +73,10 @@ public class PrintController {
     try {
       pdf =
           PrintKernel.renderReport(
-              entry.templateBytes(), toFieldValues(req.fields()), new PrintKernel.TemplateConfig());
+              entry.templateBytes(),
+              toFieldValues(req.fields()),
+              new PrintKernel.TemplateConfig(
+                  Map.of(), registry.pageCenterTags(req.templateCode())));
     } catch (IOException e) {
       // 内核渲染期 IO 异常（模板 bytes 常驻已验，正常面不触达）——500 INTERNAL_ERROR 形状（GlobalExceptionHandler）。
       throw new IllegalStateException("渲染失败（fail-fast）: " + req.templateCode(), e);

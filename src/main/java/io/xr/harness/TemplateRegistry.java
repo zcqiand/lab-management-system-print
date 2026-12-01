@@ -68,6 +68,9 @@ public final class TemplateRegistry {
     }
   }
 
+  /** manifest 解析中间态（R17）：四字段条目 + 可选 pageCenterTags（缺省空清单）。 */
+  private record ManifestEntry(TemplateManifestItem item, List<String> pageCenterTags) {}
+
   /** 装载产物：manifest 项 + 模板 bytes（常驻；byte[] 取用走防御性拷贝）。 */
   public record TemplateEntry(TemplateManifestItem manifest, byte[] templateBytes) {
 
@@ -98,16 +101,19 @@ public final class TemplateRegistry {
   private final List<TemplateManifestItem> items;
   private final Map<String, TemplateEntry> entriesByCode;
   private final Map<String, List<String>> fieldKeysByCode;
+  private final Map<String, List<String>> pageCenterTagsByCode;
   private final byte[] fontBytes;
 
   private TemplateRegistry(
       List<TemplateManifestItem> items,
       Map<String, TemplateEntry> entriesByCode,
       Map<String, List<String>> fieldKeysByCode,
+      Map<String, List<String>> pageCenterTagsByCode,
       byte[] fontBytes) {
     this.items = List.copyOf(items);
     this.entriesByCode = Map.copyOf(entriesByCode);
     this.fieldKeysByCode = Map.copyOf(fieldKeysByCode);
+    this.pageCenterTagsByCode = Map.copyOf(pageCenterTagsByCode);
     this.fontBytes = fontBytes.clone();
   }
 
@@ -128,7 +134,8 @@ public final class TemplateRegistry {
     }
     byte[] manifestJson = readAll(dir.resolve(MANIFEST_FILE), dir.toString());
     Map<String, byte[]> pdfs = new LinkedHashMap<>();
-    for (TemplateManifestItem item : parseManifest(manifestJson, dir.toString())) {
+    for (ManifestEntry entry : parseManifest(manifestJson, dir.toString())) {
+      TemplateManifestItem item = entry.item();
       Path pdf = dir.resolve(item.fileName());
       if (!Files.isRegularFile(pdf)) {
         throw new IOException("模板 PDF 缺失（fail-fast，禁兜底）: " + item.code() + " → " + dir);
@@ -160,13 +167,16 @@ public final class TemplateRegistry {
     if (pdfsByFileName == null) {
       throw new IllegalArgumentException("PDF bytes 表缺失（fail-fast，禁兜底）");
     }
-    List<TemplateManifestItem> items = parseManifest(manifestJson, "manifest bytes");
-    if (items.isEmpty()) {
+    List<ManifestEntry> parsed = parseManifest(manifestJson, "manifest bytes");
+    if (parsed.isEmpty()) {
       throw new IOException("manifest 空清单——打印服务零模板即配置错误（fail-fast）");
     }
+    List<TemplateManifestItem> items = new ArrayList<>();
     Map<String, TemplateEntry> entries = new LinkedHashMap<>();
     Map<String, List<String>> fieldKeys = new LinkedHashMap<>();
-    for (TemplateManifestItem item : items) {
+    Map<String, List<String>> pageCenterTags = new LinkedHashMap<>();
+    for (ManifestEntry entry : parsed) {
+      TemplateManifestItem item = entry.item();
       String code = item.code();
       if (entries.containsKey(code)) {
         throw new IOException("manifest 重复 code（fail-fast）: " + code);
@@ -176,10 +186,20 @@ public final class TemplateRegistry {
         throw new IOException("模板 PDF 缺失（fail-fast，禁兜底）: " + code + " → " + item.fileName());
       }
       List<String> keys = deriveFieldKeys(code, bytes);
+      List<String> tags = entry.pageCenterTags();
+      if (!keys.containsAll(tags)) {
+        throw new IOException(
+            "manifest pageCenterTags 含模板不存在的域（fail-fast，禁兜底）: "
+                + code
+                + " → "
+                + tags.stream().filter(t -> !keys.contains(t)).toList());
+      }
+      items.add(item);
       entries.put(code, new TemplateEntry(item, bytes));
       fieldKeys.put(code, keys);
+      pageCenterTags.put(code, tags);
     }
-    return new TemplateRegistry(items, entries, fieldKeys, fontBytes);
+    return new TemplateRegistry(items, entries, fieldKeys, pageCenterTags, fontBytes);
   }
 
   /**
@@ -201,7 +221,8 @@ public final class TemplateRegistry {
             TEMPLATE_DIR + "/" + MANIFEST_FILE,
             "manifest.json 缺失（fail-fast，禁兜底）: " + TEMPLATE_DIR + "/" + MANIFEST_FILE);
     Map<String, byte[]> pdfs = new LinkedHashMap<>();
-    for (TemplateManifestItem item : parseManifest(manifestJson, TEMPLATE_DIR)) {
+    for (ManifestEntry entry : parseManifest(manifestJson, TEMPLATE_DIR)) {
+      TemplateManifestItem item = entry.item();
       pdfs.put(
           item.fileName(),
           readResource(
@@ -239,8 +260,8 @@ public final class TemplateRegistry {
     }
   }
 
-  /** manifest bytes 解析 + 形状校验（缺字段/非数组即 throw，fail-fast）。 */
-  private static List<TemplateManifestItem> parseManifest(byte[] manifestJson, String source)
+  /** manifest bytes 解析 + 形状校验（缺字段/非数组即 throw，fail-fast）；pageCenterTags 可选（缺省空清单）。 */
+  private static List<ManifestEntry> parseManifest(byte[] manifestJson, String source)
       throws IOException {
     JsonNode root;
     try {
@@ -251,16 +272,32 @@ public final class TemplateRegistry {
     if (!root.isArray()) {
       throw new IOException("manifest.json 根须为数组（fail-fast）: " + source);
     }
-    List<TemplateManifestItem> items = new ArrayList<>();
+    List<ManifestEntry> entries = new ArrayList<>();
     for (JsonNode node : root) {
-      items.add(
+      TemplateManifestItem item =
           new TemplateManifestItem(
               text(node, "code"),
               text(node, "fileName"),
               text(node, "name"),
-              intField(node, "version")));
+              intField(node, "version"));
+      JsonNode v = node.get("pageCenterTags");
+      List<String> tags = List.of();
+      if (v != null) {
+        if (!v.isArray()) {
+          throw new IOException("manifest pageCenterTags 须为数组（fail-fast）: " + item.code());
+        }
+        List<String> t = new ArrayList<>();
+        for (JsonNode e : v) {
+          if (!e.isTextual()) {
+            throw new IOException("manifest pageCenterTags 元素非文本（fail-fast）: " + item.code());
+          }
+          t.add(e.asText());
+        }
+        tags = List.copyOf(t);
+      }
+      entries.add(new ManifestEntry(item, tags));
     }
-    return items;
+    return entries;
   }
 
   /** manifest 对象字段取文本（缺/非文本即 throw）。 */
@@ -331,6 +368,20 @@ public final class TemplateRegistry {
       throw new IllegalArgumentException("unknown code（fail-fast）: " + code);
     }
     return keys;
+  }
+
+  /**
+   * 模板页心居中域名单（R17；manifest 可选键 {@code pageCenterTags}，缺省空清单——语义=nextjs pdfReportRender.ts
+   * PAGE_CENTER_TAGS）。渲染时由 API 层接进 {@link PrintKernel.TemplateConfig}。
+   *
+   * @param code 已装载模板 code（unknown → IllegalArgumentException，与 fieldKeys 同语义）
+   */
+  public List<String> pageCenterTags(String code) {
+    List<String> tags = pageCenterTagsByCode.get(code);
+    if (tags == null) {
+      throw new IllegalArgumentException("unknown code（fail-fast）: " + code);
+    }
+    return tags;
   }
 
   /**

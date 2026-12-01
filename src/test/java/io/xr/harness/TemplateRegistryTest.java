@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
@@ -140,6 +141,61 @@ class TemplateRegistryTest {
   void getUnknownCodeReturnsEmpty() throws Exception {
     TemplateRegistry registry = loadReal();
     assertTrue(registry.get("999").isEmpty(), "unknown code 返回 empty");
+  }
+
+  // —— ②b pageCenterTags（R17）：manifest 可选键解析暴露；缺键条目空清单；unknown throw ——
+
+  @Test
+  @Fn({"M01.F02.I02"})
+  void pageCenterTagsParsedExposedAndOptionalAbsentIsEmpty() throws Exception {
+    TemplateRegistry registry = loadReal();
+    assertEquals(
+        List.of("jgmc", "bgmc"),
+        registry.pageCenterTags("105"),
+        "manifest pageCenterTags 逐字解析（nextjs PAGE_CENTER_TAGS 拷贝）");
+    // 缺键条目 → 空清单（可选键不破坏四字段形状）
+    byte[] manifestNoTags =
+        """
+        [
+          {"code": "105", "fileName": "105_混凝土抗压强度检测报告.pdf",
+           "name": "混凝土抗压强度检测报告", "version": 1}
+        ]
+        """
+            .getBytes(StandardCharsets.UTF_8);
+    byte[] pdf = resource(TEMPLATE_RESOURCE);
+    TemplateRegistry noTags =
+        TemplateRegistry.loadTemplates(
+            manifestNoTags, Map.of("105_混凝土抗压强度检测报告.pdf", pdf), resource(FONT_RESOURCE));
+    assertEquals(List.of(), noTags.pageCenterTags("105"), "缺 pageCenterTags 键 → 空清单");
+  }
+
+  @Test
+  @Fn({"M01.F02.I02"})
+  void pageCenterTagsUnknownTagFailsFastAtLoad() throws Exception {
+    byte[] manifestBadTags =
+        """
+        [
+          {"code": "105", "fileName": "105_混凝土抗压强度检测报告.pdf",
+           "name": "混凝土抗压强度检测报告", "version": 1,
+           "pageCenterTags": ["no_such_tag"]}
+        ]
+        """
+            .getBytes(StandardCharsets.UTF_8);
+    byte[] pdf = resource(TEMPLATE_RESOURCE);
+    Exception ex =
+        assertThrows(
+            IOException.class,
+            () ->
+                TemplateRegistry.loadTemplates(
+                    manifestBadTags, Map.of("105_混凝土抗压强度检测报告.pdf", pdf), resource(FONT_RESOURCE)));
+    assertTrue(ex.getMessage().contains("no_such_tag"), "报错须点名不存在的页心域");
+  }
+
+  @Test
+  @Fn({"M01.F02.I02"})
+  void pageCenterTagsUnknownCodeThrows() throws Exception {
+    TemplateRegistry registry = loadReal();
+    assertThrows(IllegalArgumentException.class, () -> registry.pageCenterTags("999"));
   }
 
   // —— ③ validateFields("105", Set.of())：全量缺失键非空 ——

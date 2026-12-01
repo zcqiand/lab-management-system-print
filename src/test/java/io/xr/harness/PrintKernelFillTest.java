@@ -2,6 +2,7 @@ package io.xr.harness;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -254,21 +255,29 @@ class PrintKernelFillTest {
     assertEquals(daFontSize(template, untouched), daFontSize(out, untouched), 0.001f, "未覆写域不受影响");
   }
 
-  // —— ③ 水平居中：q=1 落 merged dict，且值文本在域框内实际居中（AP 语义，非 dict 假绿） ——
+  // —— ③ 对齐语义（轮 2 翻案）：仅 pageCenterTags（jgmc/bgmc，nextjs PAGE_CENTER_TAGS 逐字）页心居中，其余 87 域左对齐 ——
+
+  /** 页心居中名单（nextjs pdfReportRender.ts PAGE_CENTER_TAGS 逐字拷贝，2026-11-30 用户认可形态）。 */
+  private static final List<String> PAGE_CENTER_TAGS = List.of("jgmc", "bgmc");
 
   @Test
   @Fn({"M01.F01.I01"})
-  void horizontalCenteringQ1LandsInMergedDict() throws IOException {
+  void horizontalCenteringQOnlyForPageCenterTags() throws IOException {
     byte[] template = templateBytes();
     byte[] out =
-        PrintKernel.renderReport(template, fill89(), new PrintKernel.TemplateConfig(), false);
+        PrintKernel.renderReport(
+            template, fill89(), new PrintKernel.TemplateConfig(Map.of(), PAGE_CENTER_TAGS), false);
     PdfReader reader = new PdfReader(out);
     try {
       AcroFields form = reader.getAcroFields();
       for (String name : textFieldNames(template)) {
         PdfNumber q = form.getFieldItem(name).getMerged(0).getAsNumber(PdfName.Q);
-        assertNotNull(q, "域 " + name + " 的 /Q 缺失");
-        assertEquals(1, q.intValue(), "域 " + name + " 未水平居中（q=1）");
+        if (PAGE_CENTER_TAGS.contains(name)) {
+          assertNotNull(q, "页心域 " + name + " 的 /Q 缺失");
+          assertEquals(1, q.intValue(), "页心域 " + name + " 未居中（q=1）");
+        } else {
+          assertNull(q, "非页心域 " + name + " 不得写 /Q（须回落模板默认左对齐）");
+        }
       }
     } finally {
       reader.close();
@@ -276,38 +285,70 @@ class PrintKernelFillTest {
   }
 
   /**
-   * 居中 AP 语义断言：拍平产物中值文本的 x 中心 ≈ 域框 x 中心（±2pt 容差），89 域全断言。
+   * 对齐 AP 语义断言（轮 2）：① pageCenterTags 两域行中心 = 页宽中心 ±2pt（nextjs 语义=Rect 横向归一化整页宽带 [0,pageW]
+   * 后居中——轴是页心，不是各自 rect 中心；轮 1 rect 中心居中把 值12(jgmc) 推到页右侧，目检红二实锤）； ② 其余 87 域左对齐：值文本 x0 ≈ rect x0 +
+   * 内边距（容差覆盖 OpenPDF 左对齐起画 margin）。
    *
-   * <p>指纹防线：/Q 落 widget dict 但 AcroFields 构建期的 merged 快照不重算（load 期 mergeDifferent 一次性合成）→ setField
-   * 内 getAppearance(merged) 读不到 /Q → AP 按默认左对齐生成——dict 回读断言 （新 reader 重建快照可见
-   * /Q）绿而版面仍左对齐的假绿，正是本测试抓的形态（目检红翻案实锤）。
+   * <p>指纹防线（承轮 1）：dict 回读是假绿面，断言全走拍平产物透镜几何。
    */
   @Test
   @Fn({"M01.F01.I01"})
-  void valuesRenderHorizontallyCenteredInRects() throws IOException {
+  void pageCenterTagsCenterOnPageAxisOthersStayLeft() throws IOException {
     byte[] template = templateBytes();
     List<String> names = textFieldNames(template);
     Map<String, KernelLens.FieldRect> rects = KernelLens.fieldRects(template);
+    Map<String, PrintKernel.FieldValue> fills = KernelLens.fill89();
     byte[] out =
-        PrintKernel.renderReport(template, KernelLens.fill89(), new PrintKernel.TemplateConfig());
+        PrintKernel.renderReport(
+            template, fills, new PrintKernel.TemplateConfig(Map.of(), PAGE_CENTER_TAGS));
     assertEquals(89, names.size(), "资产契约面：105 模板 89 个 text 域");
+    float pageW = pageWidth(template);
+    // ① 页心轴：jgmc/bgmc（夹取带用归一化后的整页宽带盒，y 承模板 rect）
+    for (String tag : PAGE_CENTER_TAGS) {
+      KernelLens.FieldRect r = rects.get(tag);
+      KernelLens.FieldRect band = new KernelLens.FieldRect(r.page(), 0f, r.y0(), pageW, r.y1());
+      float[] ext = KernelLens.extentInRect(out, band, fillText(fills, tag));
+      assertTrue(ext[0] <= ext[1], "页心域 " + tag + " 的值未被透镜捕获");
+      double textCenter = (ext[0] + ext[1]) / 2.0;
+      assertEquals(pageW / 2.0, textCenter, 2.0, "页心域 " + tag + " 行中心须在页宽中心（轴=页心）");
+    }
+    // ② 其余 87 域左对齐
     for (int i = 0; i < names.size(); i++) {
       String name = names.get(i);
+      if (PAGE_CENTER_TAGS.contains(name)) {
+        continue;
+      }
       KernelLens.FieldRect rect = rects.get(name);
       float[] ext = KernelLens.extentInRect(out, rect, "值" + i + "混排");
       assertTrue(ext[0] <= ext[1], "域 " + name + " 的值未被透镜捕获（rect 夹取 0 命中）");
-      double textCenter = (ext[0] + ext[1]) / 2.0;
-      double rectCenter = (rect.x0() + rect.x1()) / 2.0;
       assertTrue(
-          Math.abs(textCenter - rectCenter) <= 2.0,
-          "域 "
-              + name
-              + " 值文本 x 中心 "
-              + textCenter
-              + " 偏离域框中心 "
-              + rectCenter
-              + "（q=1 居中未在 AP 生效，左对齐指纹）");
+          Math.abs(ext[0] - rect.x0()) <= 4.0,
+          "域 " + name + " 值文本 x0 " + ext[0] + " 偏离 rect 左缘 " + rect.x0() + "（须左对齐=模板默认；居中外溢指纹）");
     }
+  }
+
+  /** 页宽（user space pt；105 两页同宽）。 */
+  private static float pageWidth(byte[] pdf) throws IOException {
+    PdfReader reader = new PdfReader(pdf);
+    try {
+      return reader.getPageSize(1).getWidth();
+    } finally {
+      reader.close();
+    }
+  }
+
+  @Test
+  @Fn({"M01.F01.I01"})
+  void unknownPageCenterTagFailsFast() {
+    Exception ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                PrintKernel.renderReport(
+                    templateBytes(),
+                    Map.of("bgbh", PrintKernel.FieldValue.of("X")),
+                    new PrintKernel.TemplateConfig(Map.of(), List.of("no_such_tag"))));
+    assertTrue(ex.getMessage().contains("no_such_tag"), "报错须点名不存在的页心域");
   }
 
   // —— ④ CJK 嵌入：Identity-H 子集字体 + ToUnicode，字形可提取 ——
