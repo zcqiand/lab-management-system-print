@@ -1,0 +1,11 @@
+{
+  "name": "lab-management-system-print-scripts",
+  "version": "0.1.0",
+  "private": true,
+  "description": "scripts-only npm deps（模板建库管线：Word COM 导出 + pdf-lib 建域）；scripts-only 不进门禁（R9）",
+  "type": "module",
+  "dependencies": {
+    "pdf-lib": "^1.17.1",
+    "pizzip": "^3.2.0"
+  }
+}

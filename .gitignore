@@ -42,3 +42,6 @@ spotless-format*
 
 # 可再生件（正式区/临时区纪律：过程件进 _work/，_work 整体不入库；2026-10-24 人裁，2026-10-30 全适配器补齐）
 _work/
+
+# npm（scripts-only 依赖，R9：node_modules 可再生不入库）
+node_modules/
