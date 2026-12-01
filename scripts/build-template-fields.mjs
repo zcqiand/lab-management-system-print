@@ -81,6 +81,13 @@ const DEFAULT_MAX_LINES = 2;
 const DESCENT = 0.3;
 /** marker y 作窗口 seed 的容差：COM 谎报至多一格高（~21pt），给 35pt 上限。 */
 const GRID_SEED_TOL = 35;
+/**
+ * baseline 模式标签吸附容差（pt）：marker y 与背景标签 baseline 的实测偏差逐页漂移
+ * （105 p1 −3.9 / p2 +1.8），6pt 覆盖全部实测漂移。带内远线（如 102 机械连接/105
+ * 拌合用水页眉杂字「（）」距 bgmc marker 20.8pt）不得吸附——2026-12-02 修复批 bgmc
+ * 被吸走 20.8pt 致页心值叠写 jgmc 行实锤。
+ */
+const LABEL_SNAP_TOL_PT = 6;
 
 // ---- 背景 PDF 栅格线提取（Word 导出的表格线 = 精确行/列边界，域几何真源）----
 // 解码各页内容流，跟踪 q/Q/cm 矩阵栈与路径算子：m/l 水平段（|Δy|<0.5）/竖直段
@@ -387,42 +394,67 @@ for (const [tag, c] of Object.entries(coords)) {
     }
     rectH = cellTop - cellBottom;
     rectY = cellBottom;
-    // 该格所在行的列界线：纵向覆盖格带中点的竖线，按 x 升序。行的格端边界集合
-    // （rowBounds，栅格列号升序）↔ 带内实际画出的竖线一一对应（宽合并格所在行
-    // 不画内部竖线，故按覆盖行实际格端计而非全表栅格）：先选连续 rowBounds.length
-    // 条的窗口（其区间最贴近 marker x 者即本表），再取 colStart / colStart+gridSpan
-    // 在 rowBounds 中的位置对应的竖线为本格左右界。
-    // COM cellLeft（cellLeft/cellWidth）只是探针证据——右列谎报在案（gcbw +23pt
-    // 实锤），横向几何一律以竖线为准。
-    const markerX = c.x + c.width / 2;
-    const rowLines = (gridlineCache.get(c.page - 1) ?? {}).v
-      .filter((L) => L.y0 - 2 <= rectY + rectH / 2 && rectY + rectH / 2 <= L.y1 + 2)
-      .sort((a, b) => a.x - b.x);
-    const iL = c.rowBounds.indexOf(c.colStart);
-    const iR = c.rowBounds.indexOf(c.colStart + c.gridSpan);
-    if (iL < 0 || iR <= iL) {
+    // 该格所在行的列界线（2026-12-02 修复批翻案：相邻线对配对法替代计数窗口）。
+    // 旧计数窗口「rowBounds.length 条连续竖线」在两族真表上必炸：
+    //  - vMerge 行（101 水泥 qd3z_jd 实测）：rowBounds 11 条 vs 带内只画 9 条——
+    //    覆盖行里合并区内部格端不落线，计数不可能对齐；
+    //  - 无内线行（103 碎（卵）石 kljp_jcz2 实测：第 25 行整行不画内部竖线，像素
+    //    扫描在案；103 砂 p4_jcyj：9 vs 7）——同族。
+    // 新法：真格左右界恒为**相邻**竖线对（格内不可能有别的线穿过），主锚 =
+    // 标记字符 x 含于对内（marker 字符恒在真格内），次锚 = 对宽 ≈ cellWidth
+    // （COM cellWidth 精确、cellLeft 谎报在案——宽校验用 cellWidth 不用 cellLeft）。
+    // 候选两组：D = 覆盖格带中点的竖线（旧行为集，优先）；D2 = 纵向扩带
+    // [rectY−rectH, rectY+2·rectH] 的竖线（无内线行的边界只在其上/下行落线时兜住，
+    // kljp_jcz2 实测边界线在上方行 y 162.3..217.35）。D∪D2 全相邻对打分取最优，
+    // 同分 D 优先；最优分 > GRID_SEED_TOL 即 throw——禁兜底。
+    const rowBoundsIdx = (() => {
+      const iL = c.rowBounds.indexOf(c.colStart);
+      const iR = c.rowBounds.indexOf(c.colStart + c.gridSpan);
+      if (iL < 0 || iR <= iL) {
+        throw new Error(
+          `coords[${tag}] rowBounds 不含格端（rowBounds=${JSON.stringify(c.rowBounds)} ` +
+            `colStart=${c.colStart} gridSpan=${c.gridSpan}）——禁兜底`,
+        );
+      }
+      return { iL, iR };
+    })();
+    const allV = gridlineCache.get(c.page - 1).v;
+    const midY = rectY + rectH / 2;
+    const candSets = [
+      allV
+        .filter((L) => L.y0 - 2 <= midY && midY <= L.y1 + 2)
+        .sort((a, b) => a.x - b.x),
+      allV
+        .filter((L) => L.y0 < rectY + 2 * rectH && L.y1 > rectY - rectH)
+        .sort((a, b) => a.x - b.x),
+    ];
+    let bestX = null; // { score, dist, lf, rt, fromD }
+    for (let setIdx = 0; setIdx < candSets.length; setIdx++) {
+      const lines = candSets[setIdx];
+      for (let i = 0; i + 1 < lines.length; i++) {
+        const lf = lines[i].x;
+        const rt = lines[i + 1].x;
+        if (rt - lf <= 0) continue;
+        const contains = lf - 0.01 <= c.x && c.x <= rt + 0.01;
+        const dist = contains ? 0 : c.x < lf ? lf - c.x : c.x - rt;
+        const score = (contains ? 0 : 500 + dist) + Math.abs(rt - lf - c.cellWidth);
+        const better =
+          bestX === null ||
+          score < bestX.score ||
+          (score === bestX.score && setIdx === 0 && !bestX.fromD);
+        if (better) bestX = { score, dist, lf, rt, fromD: setIdx === 0 };
+      }
+    }
+    if (bestX === null || bestX.score > GRID_SEED_TOL) {
       throw new Error(
-        `coords[${tag}] rowBounds 不含格端（rowBounds=${JSON.stringify(c.rowBounds)} ` +
-          `colStart=${c.colStart} gridSpan=${c.gridSpan}）——禁兜底`,
+        `coords[${tag}] 找不到可信列边界（相邻线对配对：格带中点覆盖竖线 ` +
+          `${candSets[0].length} 条 / 扩带 ${candSets[1].length} 条，` +
+          `rowBounds=${JSON.stringify(c.rowBounds)}（格端位 ${rowBoundsIdx.iL}/${rowBoundsIdx.iR}），` +
+          `cellWidth=${c.cellWidth}，markerX=${c.x.toFixed(1)}）——禁兜底`,
       );
     }
-    const needX = c.rowBounds.length;
-    // 同横步：窗口选择在目标格区间 [iL, iR] 上算距离（多表左右同 x 对齐歧义同源）
-    let bestX = null;
-    for (let i = 0; i + needX <= rowLines.length; i++) {
-      const lf = rowLines[i + iL].x;
-      const rt = rowLines[i + iR].x;
-      const dist = markerX < lf ? lf - markerX : markerX > rt ? markerX - rt : 0;
-      if (bestX === null || dist < bestX.dist) bestX = { i, dist };
-    }
-    if (bestX === null || bestX.dist > GRID_SEED_TOL) {
-      throw new Error(
-        `coords[${tag}] 找不到可信列边界（覆盖格带的竖线 ${rowLines.length} 条，` +
-          `rowBounds=${JSON.stringify(c.rowBounds)}，markerX=${markerX.toFixed(1)}）——禁兜底`,
-      );
-    }
-    const cellLeft = rowLines[bestX.i + iL].x;
-    const cellRight = rowLines[bestX.i + iR].x;
+    const cellLeft = bestX.lf;
+    const cellRight = bestX.rt;
     if (!(cellRight > cellLeft)) {
       throw new Error(
         `coords[${tag}] 列边界异常 left=${cellLeft} right=${cellRight}（禁兜底）`,
@@ -443,12 +475,15 @@ for (const [tag, c] of Object.entries(coords)) {
   } else {
     rectH = (DESCENT + LINE_HEIGHT * DEFAULT_MAX_LINES) * fs;
     rectY = c.y - (DESCENT + LINE_HEIGHT * (DEFAULT_MAX_LINES - 1)) * fs;
-    // 标签行实测钉 Rect（2026-12-01 表外域二连事故治本）：marker y 与背景标签
-    // baseline 的偏差逐页漂移（105 p1 −3.9 / p2 +1.8），内核按矩形排字只能二选一。
-    // 这里从背景内容流实测 Rect 带内的文字 baseline，取距 marker 最近者为本行
-    // 标签线 L，rectY = L − rectH/2 + 0.38·fs——内核实墨居中落点恒等于 L：
-    // baseline = rectY + (rectH + fs)/2 − 0.88·fs = L。带内无文字（纯空白区）→
-    // 保持 marker 矩形（本行无标签可对，居中落回旧行为）。
+    // 标签行实测钉 Rect（2026-12-01 表外域二连事故治本；2026-12-02 修复批收窄吸附带）：
+    // marker y 与背景标签 baseline 的偏差逐页漂移（105 p1 −3.9 / p2 +1.8），内核按矩形
+    // 排字只能二选一。这里取距 marker ≤ LABEL_SNAP_TOL_PT（6pt，实测漂移全覆盖）的
+    // 背景 baseline，取最近者为本行标签线 L，rectY = L − rectH/2 + 0.38·fs——内核实墨
+    // 居中落点恒等于 L：baseline = rectY + (rectH + fs)/2 − 0.88·fs = L。
+    // 旧「Rect 带内取最近」在页眉杂字形状下吸错锚（102 机械连接/105 拌合用水实测：
+    // 背景杂字「（）」baseline 距 bgmc marker 20.8pt，落进旧 rectY±rectH 带 → bgmc
+    // 被吸离自身基线 20.8pt，页心值叠写 jgmc 行）。6pt 内无 baseline（纯空白区/无
+    // 标签可对）→ 保持 marker 矩形（不吸附）。
     if (!baselineCache.has(c.page - 1)) {
       baselineCache.set(
         c.page - 1,
@@ -457,7 +492,7 @@ for (const [tag, c] of Object.entries(coords)) {
     }
     const band = baselineCache
       .get(c.page - 1)
-      .filter((b) => b.y >= rectY - 2 && b.y <= rectY + rectH + 2);
+      .filter((b) => Math.abs(b.y - c.y) <= LABEL_SNAP_TOL_PT);
     if (band.length > 0) {
       let bestL = band[0];
       for (const b of band) {
