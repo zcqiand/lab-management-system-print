@@ -129,7 +129,8 @@ if (!existsSync(pdfPath) || !existsSync(coordsPath)) {
 // loss (silent value drop) and must fail the run.
 // Note: the docx on disk is never saved back, so the post-deletion residual
 // check runs inside the ps1 against the live document (exit != 0 on residue).
-const PLACEHOLDER_RE = /\{[a-zA-Z_][a-zA-Z0-9_]*\}/g;
+// · U+00B7 在册（102 钢筋焊接接头 wq· 族值域）
+const PLACEHOLDER_RE = /\{[a-zA-Z_][a-zA-Z0-9_·]*\}/g;
 
 const docTags = new Set();
 try {
@@ -142,8 +143,11 @@ try {
   for (const p of xml.match(/<w:p[ >][\s\S]*?<\/w:p>/g) ?? []) {
     const text = [...p.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map((m) => m[1]).join("");
     for (const m of text.matchAll(PLACEHOLDER_RE)) {
-      // strip braces (and loop markers like {#x}/{/x}) to match coords.json key semantics
-      docTags.add(m[0].slice(1, -1).replace(/^[#/]/, "").replace(/[/]$/, ""));
+      const inner = m[0].slice(1, -1);
+      // docxtemplater 结构循环标记 {#x}/{/x}：非值域，不进对账面（ps1 pass b 同批
+      // 跳过——108_砂浆抗压 {#rows} 实测在案；收尾通配删除照删，不产 coords 键）
+      if (/^[#/]/.test(inner)) continue;
+      docTags.add(inner);
     }
   }
 } catch (err) {

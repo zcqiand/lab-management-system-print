@@ -77,7 +77,8 @@ try {
                 # strip end-of-cell marks (CR + BEL); -replace, not String.Replace(Char,Char):
                 # that overload rejects '' as newChar and would throw per cell
                 $cellText = $cellText -replace '[\r\a]', ''
-                $matchesFound = [regex]::Matches($cellText, '\{[A-Za-z0-9_#/\-]+\}')
+                # · = ·（102 钢筋焊接接头 wq· 族值域实测在册）
+                $matchesFound = [regex]::Matches($cellText, '\{[A-Za-z0-9_#/\-·]+\}')
                 if ($matchesFound.Count -eq 0) { continue }
                 # 纯值格判定：剥掉 {tag} 后无残余文字（含空白）
                 $stripped = $cellText
@@ -193,7 +194,7 @@ try {
         # 所在行不画内部竖线，行界集合≠全表栅格，必须按本格覆盖行的实际格端计）
         for ($r = 0; $r -lt $grid.Count; $r++) {
             foreach ($cell in $grid[$r]) {
-                $ms = [regex]::Matches($cell.text, '\{[A-Za-z0-9_#/\-]+\}')
+                $ms = [regex]::Matches($cell.text, '\{[A-Za-z0-9_#/\-·]+\}')
                 if ($ms.Count -eq 0) { continue }
                 $starts = $startsByCol[$cell.colStart]
                 $colCellIdx = 0
@@ -247,8 +248,13 @@ try {
     $scanFind.Wrap = 1   # wdFindStop
     $null = $scanFind.Execute('\{[!\{]@\}', $false, $false, $true, $false, $false, $true, 1, $false, '', 0)
     while ($scanFind.Found) {
-        $tag = $scan.Text.Trim('{', '}', '#', '/')
-        if ($tagList -notcontains $tag) { $tagList += $tag }
+        # docxtemplater 结构循环标记 {#x}/{/x}（非值域）：不进 tagList——pass c 会把
+        # 剥壳后的 \{x\} 拿去搜坐标，文档里不存在必 fail-fast（108_砂浆抗压 {#rows}
+        # 实测在案）。收尾通配删除照删，不产 coords 键。
+        if ($scan.Text -notmatch '^\{[#/]') {
+            $tag = $scan.Text.Trim('{', '}', '#', '/')
+            if ($tagList -notcontains $tag) { $tagList += $tag }
+        }
         $scan.Collapse(0)   # wdCollapseEnd
         $null = $scanFind.Execute('\{[!\{]@\}', $false, $false, $true, $false, $false, $true, 1, $false, '', 0)
     }
