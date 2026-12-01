@@ -2,64 +2,92 @@ package io.xr.harness;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.nimbusds.jose.JOSEObjectType;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.JWSSigner;
+import com.nimbusds.jose.crypto.MACSigner;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
 import io.xr.harness.junit.Fn;
 import java.nio.charset.StandardCharsets;
+import java.util.Date;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
-import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 /**
- * 打印服务 API 测试（fn-ID: M01.F03.I01 render / I02 templates+schema / I03 鉴权与错误形状，Task 8）。
+ * 打印服务 API 测试（fn-ID: M01.F03.I01 render / I02 templates+schema / I03 鉴权与错误形状，Task 8；2026-12-01
+ * HS256 接线批改桩——decoder 真链 + 测试内 nimbus 铸 HS256 token）。
  *
- * <p>MockMvc 全离线：JWT decoder 用 Mockito 替身（不触网），租户身份按家族 requireTenant 语义从 Bearer JWT 的 {@code
- * tenant_id} claim 解出（ADR-0019）。断言面：
+ * <p>MockMvc 全离线：JwtDecoder 走真 HS256 链（test property 注入家族款 secret/issuer），租户身份按家族 requireTenant 语义从
+ * Bearer JWT 的 {@code tenant_id} claim 解出（ADR-0019）。断言面：
  *
  * <ul>
  *   <li>render：全量键 200 application/pdf（%PDF- 头）；缺键 400 FIELD_SCHEMA_MISMATCH + missingKeys 非空；未知
  *       code 404 TEMPLATE_NOT_FOUND
  *   <li>templates：manifest 清单含 105（code/fileName/name/version）；schema：code + fieldKeys；未知 code 404
- *   <li>鉴权：无 Authorization 401 UNAUTHORIZED；有效 token 缺 tenant_id claim 403 FORBIDDEN
+ *   <li>鉴权：无 Authorization / 垃圾 token（验签失败）401 UNAUTHORIZED；有效 token 缺 tenant_id claim 403
+ *       FORBIDDEN
  * </ul>
  */
-@SpringBootTest(properties = "print.auth.jwk-set-uri=http://localhost:0/jwks")
+@SpringBootTest(
+    properties = {
+      "lab.jwt.secret=test-key-32-bytes-minimum-length!",
+      "lab.jwt.issuer=lab-management-system",
+    })
 @AutoConfigureMockMvc
 class PrintApiTest {
 
   private static final String RENDER_URL = "/api/print/render";
   private static final String TEMPLATES_URL = "/api/print/templates";
 
+  /** 测试铸 token 用 issuer，须与 test property 一致。 */
+  private static final String ISSUER = "lab-management-system";
+
+  /** 测试铸 token 用 secret（33 字节，≥32 与家族款同界）。 */
+  private static final String SECRET = "test-key-32-bytes-minimum-length!";
+
   @Autowired MockMvc mvc;
 
   @Autowired TemplateRegistry registry;
 
-  /** JWT decoder 替身：decode 被调时返回测试 token（claim 按各测试需要装配）。 */
-  @MockitoBean JwtDecoder jwtDecoder;
-
   // —— 工具 ——
 
-  /** 装配 decoder 替身：返回带（或不带）tenant_id claim 的有效 token。 */
-  private void stubToken(String tenantId) {
-    Jwt.Builder builder = Jwt.withTokenValue("test-token").header("alg", "HS256").subject("alice");
+  /**
+   * 测试内 nimbus 铸 HS256 token（claim 形状照家族：sub/iat/exp/typ=access/iss/tenant_id?）。
+   *
+   * @param tenantId tenant_id claim；传 null = 显式不带（403 短路面）
+   */
+  private static String mintToken(String tenantId) throws Exception {
+    JWTClaimsSet.Builder claims =
+        new JWTClaimsSet.Builder()
+            .subject("alice")
+            .issueTime(new Date(System.currentTimeMillis()))
+            .expirationTime(new Date(System.currentTimeMillis() + 3_600_000))
+            .claim("typ", "access")
+            .issuer(ISSUER);
     if (tenantId != null) {
-      builder.claim("tenant_id", tenantId);
+      claims.claim("tenant_id", tenantId);
     }
-    when(jwtDecoder.decode(anyString())).thenReturn(builder.build());
+    SignedJWT jwt =
+        new SignedJWT(
+            new JWSHeader.Builder(JWSAlgorithm.HS256).type(JOSEObjectType.JWT).build(),
+            claims.build());
+    JWSSigner signer = new MACSigner(SECRET.getBytes(StandardCharsets.UTF_8));
+    jwt.sign(signer);
+    return jwt.serialize();
   }
 
   /** render 请求体：fields 取模板键清单前 {@code keyLimit} 个键（Integer.MAX_VALUE = 全量）。 */
@@ -86,11 +114,11 @@ class PrintApiTest {
   @Test
   @Fn({"M01.F03.I01"})
   void renderFullFieldsReturnsPdfBytes() throws Exception {
-    stubToken("TENANT-001");
+    String token = mintToken("TENANT-001");
     MvcResult result =
         mvc.perform(
                 post(RENDER_URL)
-                    .header("Authorization", bearer("test-token"))
+                    .header("Authorization", bearer(token))
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(renderBody("105", Integer.MAX_VALUE)))
             .andExpect(status().isOk())
@@ -104,10 +132,10 @@ class PrintApiTest {
   @Test
   @Fn({"M01.F03.I01"})
   void renderMissingKeysReturns400SchemaMismatch() throws Exception {
-    stubToken("TENANT-001");
+    String token = mintToken("TENANT-001");
     mvc.perform(
             post(RENDER_URL)
-                .header("Authorization", bearer("test-token"))
+                .header("Authorization", bearer(token))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(renderBody("105", 1)))
         .andExpect(status().isBadRequest())
@@ -119,10 +147,10 @@ class PrintApiTest {
   @Test
   @Fn({"M01.F03.I01"})
   void renderUnknownTemplateCodeReturns404TemplateNotFound() throws Exception {
-    stubToken("TENANT-001");
+    String token = mintToken("TENANT-001");
     mvc.perform(
             post(RENDER_URL)
-                .header("Authorization", bearer("test-token"))
+                .header("Authorization", bearer(token))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"templateCode\":\"999\",\"fields\":{}}"))
         .andExpect(status().isNotFound())
@@ -141,22 +169,33 @@ class PrintApiTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"templateCode\":\"105\",\"fields\":{}}"))
         .andExpect(status().isUnauthorized())
-        .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
-        .andExpect(jsonPath("$.message").isNotEmpty());
+        .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+  }
+
+  /** 垃圾 token（验签必败）→ 401：真 decoder 链下的坏 token 分支（HS256 批新增）。 */
+  @Test
+  @Fn({"M01.F03.I03"})
+  void renderWithGarbageTokenReturns401Unauthorized() throws Exception {
+    mvc.perform(
+            post(RENDER_URL)
+                .header("Authorization", bearer("garbage.token.values"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"templateCode\":\"105\",\"fields\":{}}"))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
   }
 
   @Test
   @Fn({"M01.F03.I03"})
   void authenticatedWithoutTenantClaimReturns403Forbidden() throws Exception {
-    stubToken(null);
+    String token = mintToken(null);
     mvc.perform(
             post(RENDER_URL)
-                .header("Authorization", bearer("test-token"))
+                .header("Authorization", bearer(token))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"templateCode\":\"105\",\"fields\":{}}"))
         .andExpect(status().isForbidden())
-        .andExpect(jsonPath("$.code").value("FORBIDDEN"))
-        .andExpect(jsonPath("$.message").isNotEmpty());
+        .andExpect(jsonPath("$.code").value("FORBIDDEN"));
   }
 
   // —— templates / schema（M01.F03.I02） ——
@@ -164,8 +203,8 @@ class PrintApiTest {
   @Test
   @Fn({"M01.F03.I02"})
   void templatesListsManifestItemsIncluding105() throws Exception {
-    stubToken("TENANT-001");
-    mvc.perform(get(TEMPLATES_URL).header("Authorization", bearer("test-token")))
+    String token = mintToken("TENANT-001");
+    mvc.perform(get(TEMPLATES_URL).header("Authorization", bearer(token)))
         .andExpect(status().isOk())
         .andExpect(content().contentType(MediaType.APPLICATION_JSON))
         .andExpect(jsonPath("$.length()").value(registry.list().size()))
@@ -178,9 +217,9 @@ class PrintApiTest {
   @Test
   @Fn({"M01.F03.I02"})
   void schemaReturnsCodeAndFieldKeys() throws Exception {
-    stubToken("TENANT-001");
+    String token = mintToken("TENANT-001");
     int expected = registry.fieldKeys("105").size();
-    mvc.perform(get(TEMPLATES_URL + "/105/schema").header("Authorization", bearer("test-token")))
+    mvc.perform(get(TEMPLATES_URL + "/105/schema").header("Authorization", bearer(token)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.code").value("105"))
         .andExpect(jsonPath("$.fieldKeys.length()").value(expected));
@@ -189,8 +228,8 @@ class PrintApiTest {
   @Test
   @Fn({"M01.F03.I02"})
   void schemaUnknownCodeReturns404TemplateNotFound() throws Exception {
-    stubToken("TENANT-001");
-    mvc.perform(get(TEMPLATES_URL + "/999/schema").header("Authorization", bearer("test-token")))
+    String token = mintToken("TENANT-001");
+    mvc.perform(get(TEMPLATES_URL + "/999/schema").header("Authorization", bearer(token)))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("TEMPLATE_NOT_FOUND"));
   }

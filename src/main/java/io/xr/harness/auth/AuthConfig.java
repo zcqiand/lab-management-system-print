@@ -5,6 +5,9 @@ import io.xr.harness.GlobalExceptionHandler.ErrorResponse;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -13,8 +16,11 @@ import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtValidationException;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
 
@@ -26,13 +32,21 @@ import org.springframework.security.web.SecurityFilterChain;
  * <p>形状：
  *
  * <ul>
- *   <li>401 UNAUTHORIZED：Bearer 缺失/无效/不可解析（resource server entry point）
+ *   <li>401 UNAUTHORIZED：Bearer 缺失/无效/不可解析——验签失败/过期/iss 错/alg ≠ HS256（resource server entry point）
  *   <li>403 FORBIDDEN：token 有效但缺 tenant_id claim（requireTenant 短路，AccessDeniedException）
  *   <li>/actuator/** permitAll（家族铁律：探针 401 = deploy 探活全红，saas-springboot 教训）
  * </ul>
  *
- * <p>JwtDecoder 走 {@code print.auth.jwk-set-uri}（家族 IdP 的 JWKS 端点）——property 缺失即启动失败（fail-fast，禁
- * env 兜底；部署面注入）。
+ * <p>JWT decoder 走家族 HS256 对称验签（2026-12-01 人裁从 JWKS RS256 切换——家族 IdP/lab 签发是 HS256，无 JWKS 端点，RS256
+ * 链浏览器真 token 过不了）：{@code NimbusJwtDecoder.withSecretKey} + {@code macAlgorithm(HS256)}，镜像
+ * lab-springboot {@code NimbusLabJwtDecoderFactory}。语义=HMAC 签名 + exp 未过期（Nimbus 默认时间戳校验）+ iss
+ * 显式对拍（对齐 nextjs/rules LabJwtSigner.verify；alg ≠ HS256 即拒，防 header 混淆，lab-laravel JwtTest 同款）。 typ
+ * claim 不校验——家族 resource server 面（springboot decoder / nextjs requireTenant / rules jwtVerify）均不在
+ * 验签层强制 typ（仅 refresh 显式通道按需校验），print 照家族款。
+ *
+ * <p>env：{@code LAB_JWT_SECRET}（≥32 字节）/ {@code LAB_JWT_ISSUER}（家族统一 {@code lab.jwt.secret} /
+ * {@code lab.jwt.issuer} property，Spring 环境变量名映射直解）。无默认值——缺失即启动失败（fail-fast，禁 env 兜底）。 {@code
+ * PRINT_AUTH_JWK_SET_URI} 随本批退役。
  */
 @Configuration
 public class AuthConfig {
@@ -42,9 +56,19 @@ public class AuthConfig {
 
   private static final ObjectMapper JSON = new ObjectMapper();
 
-  /** 家族 IdP JWKS 端点 property（无默认值——缺失即启动失败，禁 env 兜底）。 */
-  @Value("${print.auth.jwk-set-uri}")
-  private String jwkSetUri;
+  /** HMAC-SHA256 JCA 算法名（SecretKeySpec 构造用）。 */
+  private static final String HMAC_ALGORITHM = "HmacSHA256";
+
+  /** 家族 secret 最小长度（字节数）——与 nextjs/rules LabJwtSigner 同款 ≥32。 */
+  private static final int MIN_SECRET_BYTES = 32;
+
+  /** 家族 JWT secret（env LAB_JWT_SECRET；property 无默认——缺失即启动失败，禁 env 兜底）。 */
+  @Value("${lab.jwt.secret}")
+  private String jwtSecret;
+
+  /** 家族 JWT issuer（env LAB_JWT_ISSUER；property 无默认——缺失即启动失败，禁 env 兜底）。 */
+  @Value("${lab.jwt.issuer}")
+  private String jwtIssuer;
 
   /**
    * requireTenant（家族同款）：从 Bearer JWT 解出 tenant_id claim；缺失即 403（token 有效但无租户身份——ADR-0019）。
@@ -96,10 +120,42 @@ public class AuthConfig {
     return http.build();
   }
 
-  /** JWT decoder：家族 IdP JWKS 端点（property 无默认——缺失启动即红，fail-fast）。 */
+  /**
+   * JWT decoder：家族 HS256 SecretKeySpec（property 无默认——缺失启动即红，fail-fast）。Nimbus 层验签名 + exp +
+   * alg==HS256；iss 在此显式对拍（{@code JwtValidationException} 是 {@code BadJwtException} 子类 → resource
+   * server 统一 401 形状）。
+   */
   @Bean
   JwtDecoder jwtDecoder() {
-    return NimbusJwtDecoder.withJwkSetUri(jwkSetUri).build();
+    if (jwtSecret == null || jwtSecret.isEmpty()) {
+      throw new IllegalStateException("LAB_JWT_SECRET required (>=32 bytes). Set via env var.");
+    }
+    byte[] secretBytes = jwtSecret.getBytes(StandardCharsets.UTF_8);
+    if (secretBytes.length < MIN_SECRET_BYTES) {
+      throw new IllegalStateException(
+          "LAB_JWT_SECRET must be >="
+              + MIN_SECRET_BYTES
+              + " bytes (got "
+              + secretBytes.length
+              + "). Use openssl rand -base64 48.");
+    }
+    if (jwtIssuer == null || jwtIssuer.isEmpty()) {
+      throw new IllegalStateException("LAB_JWT_ISSUER required");
+    }
+    SecretKey secretKey = new SecretKeySpec(secretBytes, HMAC_ALGORITHM);
+    NimbusJwtDecoder decoder =
+        NimbusJwtDecoder.withSecretKey(secretKey).macAlgorithm(MacAlgorithm.HS256).build();
+    String expectedIssuer = jwtIssuer;
+    return token -> {
+      Jwt jwt = decoder.decode(token);
+      Object iss = jwt.getClaims().get("iss");
+      if (!expectedIssuer.equals(iss)) {
+        throw new JwtValidationException(
+            "bad issuer: " + iss,
+            List.of(new OAuth2Error("invalid_token", "bad issuer: " + iss, null)));
+      }
+      return jwt;
+    };
   }
 
   /** 401/403 统一 {code,message} JSON 形状（同 GlobalExceptionHandler.ErrorResponse 形）。 */

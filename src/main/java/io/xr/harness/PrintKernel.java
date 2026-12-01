@@ -37,9 +37,8 @@ import org.openpdf.text.pdf.PdfStamper;
  * <ul>
  *   <li>fail-fast：模板缺域键 / 模板无 text 域 / 域值表空 / 字体资产缺失 / 字体字节非法 / setField 失败 / 钉版形状缺失，一律
  *       throw，不静默跳过（禁兜底铁律同源）
- *   <li>TemplateConfig 含 daFontSizes（可选逐域字号覆盖）与 pageCenterTags（R17 页心居中名单）：manifest
- *       pageCenterTags → registry → kernel 全链贯通，仅 jgmc/bgmc 两域页心居中；R8 的 baselines 仍是 P 路线残留，
- *       不实现
+ *   <li>TemplateConfig 含 daFontSizes（可选逐域字号覆盖）与 pageCenterTags（R17 页心居中名单）：manifest pageCenterTags
+ *       → registry → kernel 全链贯通，仅 jgmc/bgmc 两域页心居中；R8 的 baselines 仍是 P 路线残留， 不实现
  *   <li>FieldValue = String | Number | List&lt;FieldValue&gt;（值类型收敛随 Task 9 契约登记定案）
  *   <li>只填调用方给出的域；模板其余域不触碰（空值约定归 Task 9 registry 面）
  * </ul>
@@ -280,10 +279,10 @@ public final class PrintKernel {
    * 双渲染也字节漂移（Task 6 实证第 3 处泄漏，spike 面外；jvm1/jvm2 diff：页 1/页 2 内容流 对象号互换）。反射把该 HashMap 原位替换为
    * LinkedHashMap（HashMap 子类，类型可赋值）：迭代序 = flatFields 插入序（getAllFields 字符串键序，跨 JVM 确定）→ 字节确定。
    *
-   * <p><b>openpdf 升版风险</b>：本钉依赖 PdfStamperImp.pagesToContent 为 identity-hash HashMap 这一<b>内部实现结构</b>
-   * （反射取 PdfStamper.stamper 私有字段 + 同名 map 字段，双反射），openpdf 升版若改字段名 / 改 Map 实现 / 改 close 期
-   * alterContents 分配序，字节确定性即失效——<b>每次 openpdf 升版必须复跑确定性双渲染比对（jvm1/jvm2 + 跨 JVM）</b>，
-   * 不通过即回本 javadoc 重审钉法。
+   * <p><b>openpdf 升版风险</b>：本钉依赖 PdfStamperImp.pagesToContent 为 identity-hash HashMap
+   * 这一<b>内部实现结构</b> （反射取 PdfStamper.stamper 私有字段 + 同名 map 字段，双反射），openpdf 升版若改字段名 / 改 Map 实现 / 改
+   * close 期 alterContents 分配序，字节确定性即失效——<b>每次 openpdf 升版必须复跑确定性双渲染比对（jvm1/jvm2 + 跨 JVM）</b>， 不通过即回本
+   * javadoc 重审钉法。
    */
   private static void pinPageContentOrder(PdfStamper stamper) {
     try {
@@ -321,9 +320,8 @@ public final class PrintKernel {
    * 子集 tag 等长替换（逐字节扫描未压缩 dict 区；返回替换处数）。
    *
    * <p><b>前提注</b>：本钉是<b>全文件字节扫描</b>，不是 dict 结构感知——凡「6 大写字母 + +NotoSerifSC」形状的字节串一律
-   * 改写，域值文本若恰好渲染出该形状（需 6 个连续大写 ASCII 大写字母紧跟字面 +NotoSerifSC）存在误伤窗口（值被等长改写成
-   * {@link #PIN_TAG}）。概率极低（业务域值无此形状先例），升级字体/换字体资产时不必复查本前提；改写范围与等长性见
-   * {@link #pinDeterminism}。
+   * 改写，域值文本若恰好渲染出该形状（需 6 个连续大写 ASCII 大写字母紧跟字面 +NotoSerifSC）存在误伤窗口（值被等长改写成 {@link
+   * #PIN_TAG}）。概率极低（业务域值无此形状先例），升级字体/换字体资产时不必复查本前提；改写范围与等长性见 {@link #pinDeterminism}。
    */
   private static int pinSubsetTags(byte[] pdf) {
     int replaced = 0;
