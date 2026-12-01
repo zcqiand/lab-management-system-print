@@ -30,6 +30,8 @@ nbdist/
 .state/gate.json
 .state/alignment.json
 .state/gate.partial.json
+.state/phase.json
+.state/red.json
 
 # SpotBugs / Spotless 中间产物
 .spotbugs/
