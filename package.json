@@ -6,6 +6,6 @@
   "type": "module",
   "dependencies": {
     "pdf-lib": "^1.17.1",
-    "pizzip": "^3.2.0"
+    "pizzip": "3.3.0"
   }
 }
