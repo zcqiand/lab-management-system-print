@@ -71,13 +71,25 @@ class PrintApiTest {
    * @param tenantId tenant_id claim；传 null = 显式不带（403 短路面）
    */
   private static String mintToken(String tenantId) throws Exception {
+    return mintTokenWith(ISSUER, SECRET, tenantId);
+  }
+
+  /**
+   * 变体铸 token：指定 iss/secret（401 面专用——错 iss / 错密钥 HMAC 錯配；claim 形状仍全对）。
+   *
+   * @param issuer iss claim（decoder 侧 iss 对拍的面）
+   * @param secret 签名密钥（≠ decoder 侧 test property 即 HMAC 验签必败）
+   * @param tenantId tenant_id claim；传 null = 显式不带（403 短路面）
+   */
+  private static String mintTokenWith(String issuer, String secret, String tenantId)
+      throws Exception {
     JWTClaimsSet.Builder claims =
         new JWTClaimsSet.Builder()
             .subject("alice")
             .issueTime(new Date(System.currentTimeMillis()))
             .expirationTime(new Date(System.currentTimeMillis() + 3_600_000))
             .claim("typ", "access")
-            .issuer(ISSUER);
+            .issuer(issuer);
     if (tenantId != null) {
       claims.claim("tenant_id", tenantId);
     }
@@ -85,7 +97,7 @@ class PrintApiTest {
         new SignedJWT(
             new JWSHeader.Builder(JWSAlgorithm.HS256).type(JOSEObjectType.JWT).build(),
             claims.build());
-    JWSSigner signer = new MACSigner(SECRET.getBytes(StandardCharsets.UTF_8));
+    JWSSigner signer = new MACSigner(secret.getBytes(StandardCharsets.UTF_8));
     jwt.sign(signer);
     return jwt.serialize();
   }
@@ -179,6 +191,40 @@ class PrintApiTest {
     mvc.perform(
             post(RENDER_URL)
                 .header("Authorization", bearer("garbage.token.values"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"templateCode\":\"105\",\"fields\":{}}"))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+  }
+
+  /**
+   * iss 錯配（claim 形状全对但 iss=other-issuer）→ 401：本批新写 decoder wrapper 的 iss 对拍分支 （Review Important
+   * 修复——此前只有一次性 live 探针，无回归钉）。
+   */
+  @Test
+  @Fn({"M01.F03.I03"})
+  void renderWithWrongIssuerTokenReturns401Unauthorized() throws Exception {
+    String token = mintTokenWith("other-issuer", SECRET, "TENANT-001");
+    mvc.perform(
+            post(RENDER_URL)
+                .header("Authorization", bearer(token))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"templateCode\":\"105\",\"fields\":{}}"))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+  }
+
+  /**
+   * HMAC 錯配（格式合法但签名密钥 ≠ decoder secret）→ 401：Nimbus 验签失败分支 （Review Minor 顺手补——真链下补齐「格式合法但 HMAC
+   * 错」的盲区，垃圾 token 只盖「格式坏」面）。
+   */
+  @Test
+  @Fn({"M01.F03.I03"})
+  void renderWithWrongSecretTokenReturns401Unauthorized() throws Exception {
+    String token = mintTokenWith(ISSUER, "wrong-secret-32-bytes-minimum-length!", "TENANT-001");
+    mvc.perform(
+            post(RENDER_URL)
+                .header("Authorization", bearer(token))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"templateCode\":\"105\",\"fields\":{}}"))
         .andExpect(status().isUnauthorized())
