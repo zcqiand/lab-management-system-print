@@ -1,6 +1,7 @@
 package io.xr.harness;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -215,6 +216,79 @@ class TemplateRegistryTest {
   void pageCenterTagsUnknownCodeThrows() throws Exception {
     TemplateRegistry registry = loadReal();
     assertThrows(IllegalArgumentException.class, () -> registry.pageCenterTags("999"));
+  }
+
+  // —— ②c titleField（2026-12-02 修复批 ③）：manifest 可选键解析暴露；缺键条目 null；unknown throw ——
+
+  @Test
+  @Fn({"M01.F02.I02"})
+  void titleFieldParsedExposedAndOptionalAbsentIsNull() throws Exception {
+    TemplateRegistry registry = loadReal();
+    // 盘面真值：105/105-2/103-1 三模板「报告编号」域键均为 bgbh（coords/inject 双面核对）
+    assertEquals("bgbh", registry.titleField("105"), "105 抗压 titleField");
+    assertEquals("bgbh", registry.titleField("105-2"), "105-2 抗渗 titleField");
+    assertEquals("bgbh", registry.titleField("103-1"), "103-1 建设用砂 titleField");
+    assertThrows(IllegalArgumentException.class, () -> registry.titleField("999"));
+    // 缺键条目 → null（可选键不破坏形状）
+    byte[] manifestNoTitle =
+        """
+        [
+          {"code": "105", "fileName": "105_混凝土抗压强度检测报告.pdf",
+           "name": "混凝土抗压强度检测报告", "version": 1}
+        ]
+        """
+            .getBytes(StandardCharsets.UTF_8);
+    byte[] pdf = resource(TEMPLATE_RESOURCE);
+    TemplateRegistry noTitle =
+        TemplateRegistry.loadTemplates(
+            manifestNoTitle, Map.of("105_混凝土抗压强度检测报告.pdf", pdf), resource(FONT_RESOURCE));
+    assertNull(noTitle.titleField("105"), "缺 titleField 键 → null（可选键）");
+  }
+
+  @Test
+  @Fn({"M01.F02.I02"})
+  void titleFieldUnknownKeyFailsFastAtLoad() throws Exception {
+    byte[] manifestBadTitle =
+        """
+        [
+          {"code": "105", "fileName": "105_混凝土抗压强度检测报告.pdf",
+           "name": "混凝土抗压强度检测报告", "version": 1,
+           "titleField": "no_such_field"}
+        ]
+        """
+            .getBytes(StandardCharsets.UTF_8);
+    byte[] pdf = resource(TEMPLATE_RESOURCE);
+    Exception ex =
+        assertThrows(
+            IOException.class,
+            () ->
+                TemplateRegistry.loadTemplates(
+                    manifestBadTitle, Map.of("105_混凝土抗压强度检测报告.pdf", pdf), resource(FONT_RESOURCE)));
+    assertTrue(ex.getMessage().contains("no_such_field"), "报错须点名不存在的 titleField 域");
+  }
+
+  @Test
+  @Fn({"M01.F02.I02"})
+  void titleFieldBlankStringFailsFastAtLoad() throws Exception {
+    byte[] manifestBlankTitle =
+        """
+        [
+          {"code": "105", "fileName": "105_混凝土抗压强度检测报告.pdf",
+           "name": "混凝土抗压强度检测报告", "version": 1,
+           "titleField": "  "}
+        ]
+        """
+            .getBytes(StandardCharsets.UTF_8);
+    byte[] pdf = resource(TEMPLATE_RESOURCE);
+    Exception ex =
+        assertThrows(
+            IOException.class,
+            () ->
+                TemplateRegistry.loadTemplates(
+                    manifestBlankTitle,
+                    Map.of("105_混凝土抗压强度检测报告.pdf", pdf),
+                    resource(FONT_RESOURCE)));
+    assertTrue(ex.getMessage().contains("titleField"), "报错须点名 titleField 形状坏");
   }
 
   // —— ③ validateFields("105", Set.of())：全量缺失键非空 ——

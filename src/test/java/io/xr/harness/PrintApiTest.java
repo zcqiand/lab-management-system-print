@@ -20,6 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.openpdf.text.pdf.PdfReader;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -154,6 +155,38 @@ class PrintApiTest {
         .andExpect(jsonPath("$.code").value("FIELD_SCHEMA_MISMATCH"))
         .andExpect(jsonPath("$.message").isNotEmpty())
         .andExpect(jsonPath("$.missingKeys").isNotEmpty());
+  }
+
+  @Test
+  @Fn({"M01.F03.I01"})
+  void renderSetsPdfTitleFromReportNumberField() throws Exception {
+    String token = mintToken("TENANT-001");
+    // 全量键 + bgbh（报告编号，manifest titleField 真源）覆写探针值
+    List<String> keys = registry.fieldKeys("105");
+    StringBuilder sb =
+        new StringBuilder("{\"templateCode\":\"105\",\"fields\":{\"bgbh\":\"BG-TITLE-API-001\"");
+    for (String key : keys) {
+      if (key.equals("bgbh")) {
+        continue;
+      }
+      sb.append(",\"").append(key).append("\":\"X\"");
+    }
+    sb.append("}}");
+    MvcResult result =
+        mvc.perform(
+                post(RENDER_URL)
+                    .header("Authorization", bearer(token))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(sb.toString()))
+            .andExpect(status().isOk())
+            .andReturn();
+    byte[] pdf = result.getResponse().getContentAsByteArray();
+    try (PdfReader reader = new PdfReader(pdf)) {
+      assertEquals(
+          "BG-TITLE-API-001",
+          reader.getInfo().get("Title"),
+          "/Title 须 = 报告编号域值（manifest titleField → controller → kernel 全链）");
+    }
   }
 
   @Test

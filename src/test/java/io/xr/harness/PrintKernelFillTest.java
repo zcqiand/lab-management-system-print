@@ -15,7 +15,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -114,14 +113,9 @@ class PrintKernelFillTest {
     }
   }
 
-  /** 89 域全填「值N混排」（N=索引；混排探针字面全模板唯一）。 */
+  /** 89 域全填探针值（委托 KernelLens.fill89——窄域自动降短探针，见 probe89）。 */
   private static Map<String, PrintKernel.FieldValue> fill89() throws IOException {
-    List<String> names = textFieldNames(templateBytes());
-    Map<String, PrintKernel.FieldValue> fields = new TreeMap<>();
-    for (int i = 0; i < names.size(); i++) {
-      fields.put(names.get(i), PrintKernel.FieldValue.of("值" + i + "混排"));
-    }
-    return fields;
+    return KernelLens.fill89();
   }
 
   /** OpenPDF getAsDict 不解引用——先 getPdfObjectRelease 解引用再 cast（探针实证）。 */
@@ -209,7 +203,7 @@ class PrintKernelFillTest {
     Map<String, KernelLens.FieldRect> rects = KernelLens.fieldRects(template);
     for (int i = 0; i < names.size(); i++) {
       String name = names.get(i);
-      String marker = "值" + i + "混排";
+      String marker = KernelLens.probe89(rects, name, i);
       assertEquals(
           1,
           KernelLens.countInRect(out, rects.get(name), marker),
@@ -319,7 +313,7 @@ class PrintKernelFillTest {
         continue;
       }
       KernelLens.FieldRect rect = rects.get(name);
-      float[] ext = KernelLens.extentInRect(out, rect, "值" + i + "混排");
+      float[] ext = KernelLens.extentInRect(out, rect, KernelLens.probe89(rects, name, i));
       assertTrue(ext[0] <= ext[1], "域 " + name + " 的值未被透镜捕获（rect 夹取 0 命中）");
       assertTrue(
           Math.abs(ext[0] - rect.x0()) <= 4.0,
@@ -432,6 +426,138 @@ class PrintKernelFillTest {
   private static String fillText(Map<String, PrintKernel.FieldValue> fills, String name) {
     return ((PrintKernel.FieldValue.TextValue) fills.get(name)).value();
   }
+
+  // —— ⑥ 值超宽自动换行（2026-12-02 修复批 ②）：按值超宽判定设 multiline（/Ff bit13）——
+  //
+  // spike 结论（_work/fix-batch-2026-12-02/spike-multiline/）：OpenPDF 3.0.6 对 /Ff bit13=4096 的
+  // text 域，setField 自动生成按 rect 宽折行的 AP 流；/Ff 须 widget dict + merged 快照双写
+  // （merged-only 在 setField 后快照重建即丢标志，widget-only 对外观生成无效——/Q 双写指纹同款）。
+
+  /**
+   * 超宽探针值（50 字，9pt 值宽 450pt，最窄域 p0_lq rect 宽 30.75pt，超宽比 ≈15×）。 用「曦鑫淼焱壹」罕见字循环——字体面 NotoSerifSC
+   * 实测全覆盖（宽度 0 = 缺字，装机探针已验），且不出现在模板静态文本， 段筛选「compact ⊆ 值」判据不会误收邻域静态段（常见字版本实锤误收 x1=585.68 伪段）。
+   */
+  private static final String OVERWIDE_VALUE = "曦鑫淼焱壹曦鑫淼焱壹曦鑫淼焱壹曦鑫淼焱壹曦鑫淼焱壹曦鑫淼焱壹曦鑫淼焱壹曦鑫淼焱壹曦鑫淼焱壹曦鑫淼焱壹";
+
+  @Test
+  @Fn({"M01.F01.I01"})
+  void overwideValueFlagsMultilineDictMergedDoubleWrite() throws IOException {
+    byte[] template = templateBytes();
+    byte[] out =
+        PrintKernel.renderReport(
+            template,
+            Map.of("p0_lq", PrintKernel.FieldValue.of(OVERWIDE_VALUE)),
+            new PrintKernel.TemplateConfig(),
+            false);
+    PdfReader reader = new PdfReader(out);
+    try {
+      AcroFields.Item item = reader.getAcroFields().getFieldItem("p0_lq");
+      assertNotNull(item, "探针前置：域存在");
+      PdfNumber mergedFf = item.getMerged(0).getAsNumber(PdfName.FF);
+      PdfNumber widgetFf = item.getWidget(0).getAsNumber(PdfName.FF);
+      assertNotNull(mergedFf, "超宽值须设 /Ff（merged 快照面）");
+      assertEquals(4096, mergedFf.intValue(), "超宽值须设 multiline（/Ff bit13=4096，merged）");
+      assertNotNull(widgetFf, "超宽值须设 /Ff（widget dict 面——merged-only 在 setField 后丢失）");
+      assertEquals(4096, widgetFf.intValue(), "超宽值须设 multiline（/Ff bit13=4096，widget dict）");
+    } finally {
+      reader.close();
+    }
+  }
+
+  @Test
+  @Fn({"M01.F01.I01"})
+  void overwideValueWrapsWithinRectWithoutOverflow() throws IOException {
+    byte[] template = templateBytes();
+    KernelLens.FieldRect rect = KernelLens.fieldRects(template).get("p0_lq");
+    // 前置自证：9pt 值宽确超 rect 宽（超宽判定面真值，防测试域选错假红）
+    byte[] fontBytes = resource(FONT_RESOURCE);
+    org.openpdf.text.pdf.BaseFont cjk =
+        org.openpdf.text.pdf.BaseFont.createFont(
+            FONT_KEY_PLACEHOLDER,
+            org.openpdf.text.pdf.BaseFont.IDENTITY_H,
+            org.openpdf.text.pdf.BaseFont.EMBEDDED,
+            false,
+            fontBytes,
+            null);
+    float valueWidth = cjk.getWidthPoint(OVERWIDE_VALUE, 9.0f);
+    assertTrue(
+        valueWidth > (rect.x1() - rect.x0()),
+        "探针前置：值宽 " + valueWidth + " 须超 rect 宽 " + (rect.x1() - rect.x0()));
+
+    byte[] out =
+        PrintKernel.renderReport(
+            template,
+            Map.of("p0_lq", PrintKernel.FieldValue.of(OVERWIDE_VALUE)),
+            new PrintKernel.TemplateConfig());
+    // 拍平产物透镜：值段（行起点落在 rect x 带内 + 内容属值探针）按基线分组——换行存在（≥2 独立基线）
+    // 且全部段完整落在 rect x 带内（不出格）。行起点判据排除邻域静态标签（跨带横穿的段起点在带外）。
+    java.util.TreeSet<Float> baselines = new java.util.TreeSet<>();
+    int valueSegments = 0;
+    float maxX1 = -Float.MAX_VALUE;
+    try (PdfReader reader = new PdfReader(out)) {
+      for (int p = 1; p <= reader.getNumberOfPages(); p++) {
+        for (org.openpdf.text.pdf.parser.RectCaptureHandler.Capture c :
+            org.openpdf.text.pdf.parser.RectCaptureHandler.capturePage(reader, p)) {
+          boolean lineStartsInBand =
+              c.x0 >= rect.x0() - 2f
+                  && c.x0 <= rect.x1() + 2f
+                  && c.baseline >= rect.y0() - 2f
+                  && c.baseline <= rect.y1() + 2f;
+          if (!lineStartsInBand) {
+            continue;
+          }
+          String s = c.text.replaceAll("\\s+", "");
+          if (s.isEmpty() || !OVERWIDE_VALUE.contains(s)) {
+            continue;
+          }
+          valueSegments++;
+          baselines.add(Math.round(c.baseline * 10f) / 10f);
+          maxX1 = Math.max(maxX1, c.x1);
+        }
+      }
+    }
+    assertTrue(valueSegments > 0, "值段未被透镜捕获（rect 带内 0 命中）");
+    assertTrue(baselines.size() >= 2, "超宽值须换行（独立基线数 " + baselines.size() + " < 2）");
+    assertTrue(
+        maxX1 <= rect.x1() + 2f,
+        "超宽值折行后须不出格：最右段 x1 " + maxX1 + " > rect 右缘 " + rect.x1() + " +2pt");
+  }
+
+  @Test
+  @Fn({"M01.F01.I01"})
+  void shortValueLeavesFieldFlagsUntouched() throws IOException {
+    byte[] template = templateBytes();
+    Map<String, Float> templateFf = templateFieldFlags(template);
+    // 全域填单字符「X」（9pt ≈6.7pt 宽，最窄域 30.75pt 也装得下）——不超宽 → 无一域设 /Ff。
+    // 注：fill89 探针「值N混排」对最窄几域本身就是超宽值（修复批 ② 语义：超宽即折行），
+    // 故「短值零触碰」面用真短值验，不用 fill89。
+    Map<String, PrintKernel.FieldValue> fills = new java.util.TreeMap<>();
+    for (String name : textFieldNames(template)) {
+      fills.put(name, PrintKernel.FieldValue.of("X"));
+    }
+    byte[] out = PrintKernel.renderReport(template, fills, new PrintKernel.TemplateConfig(), false);
+    Map<String, Float> renderedFf = templateFieldFlags(out);
+    assertEquals(templateFf, renderedFf, "短值（不超宽）不得触碰任何域的 /Ff——零字节影响（字节等价确定性测试的前提）");
+  }
+
+  /** 全部 text 域的 /Ff（merged 面；缺 → null）。模板基线 vs 渲染产物对照用。 */
+  private static Map<String, Float> templateFieldFlags(byte[] pdf) throws IOException {
+    Map<String, Float> flags = new java.util.TreeMap<>();
+    PdfReader reader = new PdfReader(pdf);
+    try {
+      AcroFields form = reader.getAcroFields();
+      for (String name : textFieldNames(form)) {
+        AcroFields.Item item = form.getFieldItem(name);
+        PdfNumber ff = item == null ? null : item.getMerged(0).getAsNumber(PdfName.FF);
+        flags.put(name, ff == null ? null : Float.valueOf(ff.floatValue()));
+      }
+    } finally {
+      reader.close();
+    }
+    return flags;
+  }
+
+  private static final String FONT_KEY_PLACEHOLDER = "NotoSerifSC-Regular.ttf";
 
   // —— 值类型：Number / List 收敛 ——
 

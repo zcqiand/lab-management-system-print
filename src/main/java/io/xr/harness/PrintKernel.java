@@ -13,6 +13,7 @@ import java.util.Map;
 import org.openpdf.text.pdf.AcroFields;
 import org.openpdf.text.pdf.BaseFont;
 import org.openpdf.text.pdf.PdfArray;
+import org.openpdf.text.pdf.PdfFormField;
 import org.openpdf.text.pdf.PdfName;
 import org.openpdf.text.pdf.PdfNumber;
 import org.openpdf.text.pdf.PdfReader;
@@ -48,17 +49,21 @@ public final class PrintKernel {
   private PrintKernel() {}
 
   /**
-   * 模板配置（R8 形状 + R17 页心居中名单分量）。
+   * 模板配置（R8 形状 + R17 页心居中名单分量 + 2026-12-02 修复批 titleField 分量）。
    *
    * @param daFontSizes 逐域字号可选覆盖（域名 → pt）。DA 自带字号全保留，不拍默认—— 只覆写本表点名的域。
    * @param pageCenterTags 页心居中域名单（可选；语义=nextjs pdfReportRender.ts PAGE_CENTER_TAGS：Rect 横向归一化整页宽带
    *     [0,pageW] 后行宽在页宽内居中，轴=页心）。名单内域不在模板 → renderReport fail-fast。
+   * @param titleField 文档 /Title 取值域（可选；manifest titleField 语义）。null/blank = 未声明 → 不设 /Title； 声明且
+   *     fields 含该键 → /Title = 该域值（渲染面 /Title=报告编号）；声明但 fields 缺该键 → 不设、不报错。
    */
-  public record TemplateConfig(Map<String, Double> daFontSizes, List<String> pageCenterTags) {
+  public record TemplateConfig(
+      Map<String, Double> daFontSizes, List<String> pageCenterTags, String titleField) {
 
     public TemplateConfig {
       daFontSizes = daFontSizes == null ? Map.of() : Map.copyOf(daFontSizes);
       pageCenterTags = pageCenterTags == null ? List.of() : List.copyOf(pageCenterTags);
+      titleField = titleField == null || titleField.isBlank() ? null : titleField;
     }
 
     /** 兼容构造（R8 调用形不变：只给字号覆盖）。 */
@@ -66,8 +71,13 @@ public final class PrintKernel {
       this(daFontSizes, List.of());
     }
 
+    /** 兼容构造（R17 调用形不变：字号覆盖 + 页心居中名单）。 */
+    public TemplateConfig(Map<String, Double> daFontSizes, List<String> pageCenterTags) {
+      this(daFontSizes, pageCenterTags, null);
+    }
+
     public TemplateConfig() {
-      this(Map.of(), List.of());
+      this(Map.of(), List.of(), null);
     }
   }
 
@@ -220,12 +230,17 @@ public final class PrintKernel {
           // DA=模板众数档（boilerplate 默认，10.5 与标签 10.45 同档=目检红人群）→ 钉内核默认取代
           // boilerplate；非众数刻意 DA（9/12/16）保留不缩（R8「不拍默认」收窄为「不拍刻意 DA」）
           Double fs = cfg.daFontSizes().get(name);
+          float effectiveSize;
           if (fs != null) {
-            form.setFieldProperty(name, "textsize", Float.valueOf(fs.floatValue()), null);
+            effectiveSize = fs.floatValue();
+            form.setFieldProperty(name, "textsize", Float.valueOf(effectiveSize), null);
           } else {
             float daSize = daTfSize(form.getFieldItem(name));
             if (daSize <= 0 || Math.abs(daSize - modalDa) < 0.01f) {
+              effectiveSize = DEFAULT_VALUE_FONT_SIZE;
               form.setFieldProperty(name, "textsize", Float.valueOf(DEFAULT_VALUE_FONT_SIZE), null);
+            } else {
+              effectiveSize = daSize;
             }
           }
           // 页心居中（R17，轮 2 翻案）：仅 cfg.pageCenterTags 名单内域（nextjs PAGE_CENTER_TAGS 语义逐字）——
@@ -247,7 +262,15 @@ public final class PrintKernel {
               item.getMerged(i).put(PdfName.Q, new PdfNumber(1));
             }
           }
-          boolean ok = form.setField(name, renderValue(entry.getValue()));
+          // 值超宽自动换行（2026-12-02 修复批 ②）：按值超宽判定——9pt（实际生效字号）字宽量测
+          // > widget rect 宽（−两侧边距）才设 multiline（/Ff bit13），短值零触碰（字节等价前提）。
+          // /Ff 双写 widget dict + merged 快照（spike 实锤：setField 只读 merged 生成外观，
+          // 但 setField 后快照重建会丢 dict-only/merged-only 单写——/Q 双写指纹同款）。
+          String value = renderValue(entry.getValue());
+          if (isOverwide(cjk, value, effectiveSize, form.getFieldPositions(name))) {
+            applyMultilineFlag(form.getFieldItem(name));
+          }
+          boolean ok = form.setField(name, value);
           if (!ok) {
             throw new IllegalStateException("setField 失败: " + name);
           }
@@ -265,6 +288,13 @@ public final class PrintKernel {
           pinned.put("Producer", PIN_PRODUCER);
           pinned.put("CreationDate", PIN_DATE);
           pinned.put("ModDate", PIN_DATE);
+          // /Title=报告编号（2026-12-02 修复批 ③）：cfg.titleField 声明且 fields 含该键 →
+          // 设 /Title=域值（浏览器 PDF 查看器标签显示报告编号而非 blob UUID）；未声明或键缺 →
+          // 不设（保持现状，不报错）。Title 值 = 域值本身 → 双渲染确定性不破。
+          String titleField = cfg.titleField();
+          if (titleField != null && fields.containsKey(titleField)) {
+            pinned.put("Title", renderValue(fields.get(titleField)));
+          }
           stamper.setInfoDictionary(pinned);
         }
       }
@@ -296,6 +326,45 @@ public final class PrintKernel {
       mapField.set(imp, ordered);
     } catch (ReflectiveOperationException e) {
       throw new IllegalStateException("pagesToContent 迭代序钉版失败（fail-fast，禁兜底）", e);
+    }
+  }
+
+  /** multiline 判定边距（pt，两侧合计）：值宽 > rect 宽 − 本值 才设 /Ff bit13。 */
+  static final float MULTILINE_WIDTH_MARGIN_PT = 4f;
+
+  /**
+   * 值超宽判定（2026-12-02 修复批 ②）：按实际生效字号量测值宽（换行拆行取最宽行——ListValue 多行值逐行独立判定）， 超出 widget rect 宽（−{@link
+   * #MULTILINE_WIDTH_MARGIN_PT} 边距）→ 须 multiline。rect 缺失/退化 → false （不设标志，回落单行原样）。
+   */
+  static boolean isOverwide(BaseFont cjk, String value, float fontSize, float[] pos) {
+    if (pos == null || pos.length < 5) {
+      return false;
+    }
+    float rectWidth = pos[3] - pos[1];
+    if (rectWidth <= 0) {
+      return false;
+    }
+    float valueWidth = 0f;
+    for (String line : value.split("\n", -1)) {
+      valueWidth = Math.max(valueWidth, cjk.getWidthPoint(line, fontSize));
+    }
+    return valueWidth > rectWidth - MULTILINE_WIDTH_MARGIN_PT;
+  }
+
+  /**
+   * multiline 标志双写（/Ff bit13 = {@link PdfFormField#FF_MULTILINE}）：widget dict + merged 快照 双写——spike
+   * 实锤 setField 只读 merged 生成换行外观，但 setField 后快照重建会丢单写面 （merged-only 或 widget-only 皆丢）——与 /Q 双写指纹同款。
+   */
+  private static void applyMultilineFlag(AcroFields.Item item) {
+    for (int i = 0; i < item.size(); i++) {
+      int cur = 0;
+      PdfNumber existing = item.getMerged(i).getAsNumber(PdfName.FF);
+      if (existing != null) {
+        cur = existing.intValue();
+      }
+      PdfNumber flagged = new PdfNumber(cur | PdfFormField.FF_MULTILINE);
+      item.getWidget(i).put(PdfName.FF, flagged);
+      item.getMerged(i).put(PdfName.FF, flagged);
     }
   }
 

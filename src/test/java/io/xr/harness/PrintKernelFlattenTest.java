@@ -71,7 +71,7 @@ class PrintKernelFlattenTest {
     assertEquals(89, names.size(), "资产契约面：105 模板 89 个 text 域");
     for (int i = 0; i < names.size(); i++) {
       String name = names.get(i);
-      String marker = "值" + i + "混排";
+      String marker = KernelLens.probe89(rects, name, i);
       assertEquals(
           1,
           KernelLens.countInRect(out, rects.get(name), marker),
@@ -150,6 +150,86 @@ class PrintKernelFlattenTest {
   }
 
   // —— ⑤ 纯 ASCII 渲染：无子集字体 → tag 落点 0 合法，不炸（其余钉照常落） ——
+  // （API 不得因「无 CJK 值」抛钉版异常——Task 6 实现批补的回归锚；⑤测试体见文末
+  // asciiOnlyRenderStaysDeterministicWithoutSubsetFont）
+
+  // —— ⑥ PDF /Title = 报告编号（2026-12-02 修复批 ③）：manifest titleField → kernel → 元数据 ——
+
+  /** 红证挂点：titleField 机制 + 确定性回归（/Title 值 = 域值本身，同输入双渲染字节等价）。 */
+  private static final String TITLE_FIELD = "bgbh";
+
+  @Test
+  @Fn({"M01.F01.I02"})
+  void titleFieldSetsDocumentTitleFromFieldValue() throws IOException {
+    String reportNo = "BG-2026-TITLE-001";
+    byte[] out =
+        PrintKernel.renderReport(
+            KernelLens.templateBytes(),
+            Map.of(
+                TITLE_FIELD,
+                PrintKernel.FieldValue.of(reportNo),
+                "wtdw",
+                PrintKernel.FieldValue.of("X")),
+            new PrintKernel.TemplateConfig(Map.of(), List.of(), TITLE_FIELD));
+    try (PdfReader reader = new PdfReader(out)) {
+      assertEquals(reportNo, reader.getInfo().get("Title"), "/Title 须 = titleField 指名域的值（报告编号）");
+    }
+  }
+
+  @Test
+  @Fn({"M01.F01.I02"})
+  void noTitleFieldConfigLeavesTitleUnset() throws IOException {
+    byte[] out =
+        PrintKernel.renderReport(
+            KernelLens.templateBytes(),
+            Map.of(TITLE_FIELD, PrintKernel.FieldValue.of("X")),
+            new PrintKernel.TemplateConfig());
+    try (PdfReader reader = new PdfReader(out)) {
+      String title = reader.getInfo().get("Title");
+      assertTrue(
+          title == null || title.isEmpty(), "未声明 titleField → 不设 /Title（保持现状；现值=" + title + "）");
+    }
+  }
+
+  @Test
+  @Fn({"M01.F01.I02"})
+  void titleFieldMissingFromFieldsLeavesTitleUnset() throws IOException {
+    // cfg 声明了 titleField 但 fields 不含该键 → 不设 /Title、不报错（brief 语义）
+    byte[] out =
+        PrintKernel.renderReport(
+            KernelLens.templateBytes(),
+            Map.of("wtdw", PrintKernel.FieldValue.of("X")),
+            new PrintKernel.TemplateConfig(Map.of(), List.of(), TITLE_FIELD));
+    try (PdfReader reader = new PdfReader(out)) {
+      String title = reader.getInfo().get("Title");
+      assertTrue(
+          title == null || title.isEmpty(),
+          "titleField 指名域不在 fields → 不设 /Title（不报错；现值=" + title + "）");
+    }
+  }
+
+  @Test
+  @Fn({"M01.F01.I02"})
+  void renderWithTitleFieldStaysByteDeterministic() throws IOException {
+    Map<String, PrintKernel.FieldValue> fields =
+        Map.of(
+            TITLE_FIELD,
+            PrintKernel.FieldValue.of("BG-DET-001"),
+            "wtdw",
+            PrintKernel.FieldValue.of("X"));
+    byte[] out1 =
+        PrintKernel.renderReport(
+            KernelLens.templateBytes(),
+            fields,
+            new PrintKernel.TemplateConfig(Map.of(), List.of(), TITLE_FIELD));
+    byte[] out2 =
+        PrintKernel.renderReport(
+            KernelLens.templateBytes(),
+            fields,
+            new PrintKernel.TemplateConfig(Map.of(), List.of(), TITLE_FIELD));
+    assertArrayEquals(out1, out2, "带 titleField 渲染两次须字节等价（/Title 值=域值，确定性面）");
+  }
+
   // （API 不得因「无 CJK 值」抛钉版异常——Task 6 实现批补的回归锚）
 
   @Test

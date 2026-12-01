@@ -103,14 +103,29 @@ final class KernelLens {
     }
   }
 
-  /** 89 域全填「值N混排」（N=升序索引；探针字面全模板唯一）。 */
+  /** 89 域全填探针值（N=升序索引；窄域自动降为短探针，见 {@link #probe89}）。 */
   static Map<String, PrintKernel.FieldValue> fill89() throws IOException {
     List<String> names = textFieldNames(templateBytes());
+    Map<String, KernelLens.FieldRect> rects = fieldRects(templateBytes());
     Map<String, PrintKernel.FieldValue> fields = new TreeMap<>();
     for (int i = 0; i < names.size(); i++) {
-      fields.put(names.get(i), PrintKernel.FieldValue.of("值" + i + "混排"));
+      fields.put(names.get(i), PrintKernel.FieldValue.of(probe89(rects, names.get(i), i)));
     }
     return fields;
+  }
+
+  /**
+   * fill89 探针字面（2026-12-02 修复批 ② 同步适配）：默认「值N混排」；窄域（9pt 估宽超 rect 宽 −4pt 边距，与内核 isOverwide
+   * 同判据不同码）降为「值N」短探针——修复批后超宽探针会被内核折行，minimalWindow 单基线窗口假设不成立， 逐域字号/左对齐断言需要单行探针。
+   */
+  static String probe89(Map<String, FieldRect> rects, String name, int i) {
+    String full = "值" + i + "混排";
+    FieldRect r = rects.get(name);
+    float w = 0f;
+    for (int k = 0; k < full.length(); k++) {
+      w += full.charAt(k) > 127 ? 9f : 4.5f;
+    }
+    return w > (r.x1() - r.x0()) - 4f ? "值" + i : full;
   }
 
   /**

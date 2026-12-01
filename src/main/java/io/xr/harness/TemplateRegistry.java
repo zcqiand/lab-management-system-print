@@ -68,8 +68,9 @@ public final class TemplateRegistry {
     }
   }
 
-  /** manifest 解析中间态（R17）：四字段条目 + 可选 pageCenterTags（缺省空清单）。 */
-  private record ManifestEntry(TemplateManifestItem item, List<String> pageCenterTags) {}
+  /** manifest 解析中间态（R17 + 2026-12-02 修复批）：四字段条目 + 可选 pageCenterTags + 可选 titleField。 */
+  private record ManifestEntry(
+      TemplateManifestItem item, List<String> pageCenterTags, String titleField) {}
 
   /** 装载产物：manifest 项 + 模板 bytes（常驻；byte[] 取用走防御性拷贝）。 */
   public record TemplateEntry(TemplateManifestItem manifest, byte[] templateBytes) {
@@ -102,6 +103,7 @@ public final class TemplateRegistry {
   private final Map<String, TemplateEntry> entriesByCode;
   private final Map<String, List<String>> fieldKeysByCode;
   private final Map<String, List<String>> pageCenterTagsByCode;
+  private final Map<String, String> titleFieldByCode;
   private final byte[] fontBytes;
 
   private TemplateRegistry(
@@ -109,11 +111,13 @@ public final class TemplateRegistry {
       Map<String, TemplateEntry> entriesByCode,
       Map<String, List<String>> fieldKeysByCode,
       Map<String, List<String>> pageCenterTagsByCode,
+      Map<String, String> titleFieldByCode,
       byte[] fontBytes) {
     this.items = List.copyOf(items);
     this.entriesByCode = Map.copyOf(entriesByCode);
     this.fieldKeysByCode = Map.copyOf(fieldKeysByCode);
     this.pageCenterTagsByCode = Map.copyOf(pageCenterTagsByCode);
+    this.titleFieldByCode = Map.copyOf(titleFieldByCode);
     this.fontBytes = fontBytes.clone();
   }
 
@@ -175,6 +179,7 @@ public final class TemplateRegistry {
     Map<String, TemplateEntry> entries = new LinkedHashMap<>();
     Map<String, List<String>> fieldKeys = new LinkedHashMap<>();
     Map<String, List<String>> pageCenterTags = new LinkedHashMap<>();
+    Map<String, String> titleFields = new LinkedHashMap<>();
     for (ManifestEntry entry : parsed) {
       TemplateManifestItem item = entry.item();
       String code = item.code();
@@ -194,12 +199,20 @@ public final class TemplateRegistry {
                 + " → "
                 + tags.stream().filter(t -> !keys.contains(t)).toList());
       }
+      String titleField = entry.titleField();
+      if (titleField != null && !keys.contains(titleField)) {
+        throw new IOException(
+            "manifest titleField 指名模板不存在的域（fail-fast，禁兜底）: " + code + " → " + titleField);
+      }
       items.add(item);
       entries.put(code, new TemplateEntry(item, bytes));
       fieldKeys.put(code, keys);
       pageCenterTags.put(code, tags);
+      if (titleField != null) {
+        titleFields.put(code, titleField);
+      }
     }
-    return new TemplateRegistry(items, entries, fieldKeys, pageCenterTags, fontBytes);
+    return new TemplateRegistry(items, entries, fieldKeys, pageCenterTags, titleFields, fontBytes);
   }
 
   /**
@@ -295,7 +308,16 @@ public final class TemplateRegistry {
         }
         tags = List.copyOf(t);
       }
-      entries.add(new ManifestEntry(item, tags));
+      String titleField = null;
+      JsonNode tf = node.get("titleField");
+      if (tf != null) {
+        if (!tf.isTextual() || tf.asText().isBlank()) {
+          throw new IOException(
+              "manifest titleField 须为非空文本（fail-fast）: " + item.code() + " → " + tf);
+        }
+        titleField = tf.asText();
+      }
+      entries.add(new ManifestEntry(item, tags, titleField));
     }
     return entries;
   }
@@ -382,6 +404,20 @@ public final class TemplateRegistry {
       throw new IllegalArgumentException("unknown code（fail-fast）: " + code);
     }
     return tags;
+  }
+
+  /**
+   * 模板文档 /Title 取值域（2026-12-02 修复批 ③；manifest 可选键 {@code titleField}，缺省 null=未声明 → 内核不设
+   * /Title）。装载期已验 titleField ⊆ 模板 AcroForm text 域（fail-fast）。渲染时由 API 层接进 {@link
+   * PrintKernel.TemplateConfig}。
+   *
+   * @param code 已装载模板 code（unknown → IllegalArgumentException，与 fieldKeys 同语义）
+   */
+  public String titleField(String code) {
+    if (!entriesByCode.containsKey(code)) {
+      throw new IllegalArgumentException("unknown code（fail-fast）: " + code);
+    }
+    return titleFieldByCode.get(code);
   }
 
   /**
