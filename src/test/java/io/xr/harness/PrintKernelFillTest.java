@@ -27,10 +27,8 @@ import org.openpdf.text.pdf.PdfName;
 import org.openpdf.text.pdf.PdfNumber;
 import org.openpdf.text.pdf.PdfObject;
 import org.openpdf.text.pdf.PdfReader;
-import org.openpdf.text.pdf.PdfStamper;
 import org.openpdf.text.pdf.PdfString;
 import org.openpdf.text.pdf.PdfWriter;
-import org.openpdf.text.pdf.parser.PdfTextExtractor;
 
 /**
  * 渲染内核·填域阶段测试（fn-ID: M01.F01.I01，Task 5）。
@@ -46,8 +44,8 @@ import org.openpdf.text.pdf.parser.PdfTextExtractor;
  *   <li>fail-fast：未知字段键 / 无域模板 / 非法字体字节，一律 throw（禁兜底）
  * </ul>
  *
- * <p>值文本活在 widget 外观流（AP）里，PdfTextExtractor 只走页面内容流——测试内先拍平 副本作读取透镜再提取（拍平归 Task
- * 6，此处仅测量透镜非内核特性）；断言前空白全归一—— 有断行伪象，禁朴素全文位置计数（R11 同源纪律）。
+ * <p>测量面分两条线：结构断言（DA/merged dict/AP 字体）读未拍平中间态——用 kernel package-private {@code renderReport(...,
+ * false)}；值提取断言走拍平产物 + KernelLens 逐域 rect 夹取（R11 正解法）。 断言前空白全归一——CJK 有断行伪象，禁朴素全文位置计数。
  */
 class PrintKernelFillTest {
 
@@ -113,40 +111,6 @@ class PrintKernelFillTest {
     } finally {
       reader.close();
     }
-  }
-
-  /** 全页文本提取（先拍平副本作读取透镜——值文本在 AP 外观流），空白全归一（断行伪象防线）。 */
-  private static String squashedText(byte[] pdf) throws IOException {
-    // Flatten a throwaway copy first: filled values live in widget appearance
-    // streams (AP), which PdfTextExtractor never reads. Flattening is Task 6
-    // kernel work, but here it is only a reading lens, not a kernel feature.
-    PdfReader lensReader = new PdfReader(pdf);
-    ByteArrayOutputStream lensOut = new ByteArrayOutputStream();
-    PdfStamper lensStamper = new PdfStamper(lensReader, lensOut);
-    lensStamper.setFormFlattening(true);
-    lensStamper.close();
-    lensReader.close();
-    PdfReader reader = new PdfReader(lensOut.toByteArray());
-    try {
-      PdfTextExtractor extractor = new PdfTextExtractor(reader);
-      StringBuilder sb = new StringBuilder();
-      for (int page = 1; page <= reader.getNumberOfPages(); page++) {
-        sb.append(extractor.getTextFromPage(page));
-      }
-      return sb.toString().replaceAll("\\s+", "");
-    } finally {
-      reader.close();
-    }
-  }
-
-  private static int count(String hay, String needle) {
-    int n = 0;
-    int i = 0;
-    while ((i = hay.indexOf(needle, i)) >= 0) {
-      n++;
-      i += needle.length();
-    }
-    return n;
   }
 
   /** 89 域全填「值N混排」（N=索引；混排探针字面全模板唯一）。 */
@@ -231,7 +195,7 @@ class PrintKernelFillTest {
     }
   }
 
-  // —— ① 填域回归：89 值全 setField，提取「值N混排」恰一次（双渲染指纹防线） ——
+  // —— ① 填域回归：89 值全 setField，逐域 rect 夹取恰一次（双渲染指纹防线，R11 正解法） ——
 
   @Test
   @Fn({"M01.F01.I01"})
@@ -239,11 +203,16 @@ class PrintKernelFillTest {
     byte[] template = templateBytes();
     List<String> names = textFieldNames(template);
     assertEquals(89, names.size(), "资产契约面：105 模板 89 个 text 域");
-    byte[] out = PrintKernel.renderReport(template, fill89(), new PrintKernel.TemplateConfig());
-    String text = squashedText(out);
-    assertEquals(89, count(text, "混排"), "「混排」探针字面全产物恰 89 次（双渲染=翻倍必炸）");
+    byte[] out =
+        PrintKernel.renderReport(template, KernelLens.fill89(), new PrintKernel.TemplateConfig());
+    Map<String, KernelLens.FieldRect> rects = KernelLens.fieldRects(template);
     for (int i = 0; i < names.size(); i++) {
-      assertEquals(1, count(text, "值" + i + "混排"), "域 " + names.get(i) + " 的值恰提取一次");
+      String name = names.get(i);
+      String marker = "值" + i + "混排";
+      assertEquals(
+          1,
+          KernelLens.countInRect(out, rects.get(name), marker),
+          "域 " + name + " 的值「" + marker + "」rect 夹取须恰一次（0=漏印，2=双渲染）");
     }
   }
 
@@ -260,7 +229,8 @@ class PrintKernelFillTest {
         PrintKernel.renderReport(
             template,
             Map.of(probe, PrintKernel.FieldValue.of("X"), "jzdw", PrintKernel.FieldValue.of("Y")),
-            new PrintKernel.TemplateConfig());
+            new PrintKernel.TemplateConfig(),
+            false);
     assertEquals(original, daFontSize(out, probe), 0.001f, "未覆写域 DA 字号原样保留");
   }
 
@@ -278,7 +248,8 @@ class PrintKernelFillTest {
             Map.of(
                 overridden, PrintKernel.FieldValue.of("X"),
                 untouched, PrintKernel.FieldValue.of("Y")),
-            new PrintKernel.TemplateConfig(Map.of(overridden, newSize)));
+            new PrintKernel.TemplateConfig(Map.of(overridden, newSize)),
+            false);
     assertEquals(newSize, daFontSize(out, overridden), 0.001f, "覆写域字号按 cfg 生效");
     assertEquals(daFontSize(template, untouched), daFontSize(out, untouched), 0.001f, "未覆写域不受影响");
   }
@@ -289,7 +260,8 @@ class PrintKernelFillTest {
   @Fn({"M01.F01.I01"})
   void horizontalCenteringQ1LandsInMergedDict() throws IOException {
     byte[] template = templateBytes();
-    byte[] out = PrintKernel.renderReport(template, fill89(), new PrintKernel.TemplateConfig());
+    byte[] out =
+        PrintKernel.renderReport(template, fill89(), new PrintKernel.TemplateConfig(), false);
     PdfReader reader = new PdfReader(out);
     try {
       AcroFields form = reader.getAcroFields();
@@ -310,19 +282,25 @@ class PrintKernelFillTest {
   void cjkIdentityHSubsetEmbeddedAndGlyphsExtractable() throws IOException {
     String cjk1 = "混凝土C30";
     String cjk2 = "质检部";
-    byte[] out =
-        PrintKernel.renderReport(
-            templateBytes(),
-            Map.of(
-                "gcmc", PrintKernel.FieldValue.of(cjk1),
-                "sylr", PrintKernel.FieldValue.of(cjk2)),
-            new PrintKernel.TemplateConfig());
+    Map<String, PrintKernel.FieldValue> fields =
+        Map.of(
+            "gcmc", PrintKernel.FieldValue.of(cjk1),
+            "sylr", PrintKernel.FieldValue.of(cjk2));
+    byte[] unflattened =
+        PrintKernel.renderReport(templateBytes(), fields, new PrintKernel.TemplateConfig(), false);
     assertTrue(
-        hasEmbeddedIdentityHFont(out),
+        hasEmbeddedIdentityHFont(unflattened),
         "产物缺我们字体（BaseFont 含 NotoSerifSC）的 Type0/Identity-H/ToUnicode/FontFile2 嵌入");
-    String text = squashedText(out);
-    assertTrue(text.contains(cjk1), "CJK 值「混凝土C30」不可提取（ToUnicode 断裂指纹）");
-    assertTrue(text.contains(cjk2), "CJK 值「质检部」不可提取（ToUnicode 断裂指纹）");
+    // 字形可提取：拍平产物逐域 rect 夹取（ToUnicode 断裂指纹防线；R11 正解法）
+    byte[] flat =
+        PrintKernel.renderReport(templateBytes(), fields, new PrintKernel.TemplateConfig());
+    Map<String, KernelLens.FieldRect> rects = KernelLens.fieldRects(templateBytes());
+    assertEquals(
+        1,
+        KernelLens.countInRect(flat, rects.get("gcmc"), cjk1),
+        "CJK 值「混凝土C30」不可提取（ToUnicode 断裂指纹）");
+    assertEquals(
+        1, KernelLens.countInRect(flat, rects.get("sylr"), cjk2), "CJK 值「质检部」不可提取（ToUnicode 断裂指纹）");
   }
 
   // —— 值类型：Number / List 收敛 ——
@@ -340,7 +318,8 @@ class PrintKernelFillTest {
                         List.of(
                             PrintKernel.FieldValue.of("line-a"),
                             PrintKernel.FieldValue.of("line-b")))),
-            new PrintKernel.TemplateConfig());
+            new PrintKernel.TemplateConfig(),
+            false);
     PdfReader reader = new PdfReader(out);
     try {
       AcroFields form = reader.getAcroFields();
