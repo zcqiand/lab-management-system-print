@@ -135,9 +135,16 @@ const docTags = new Set();
 try {
   const zip = pizzip(readFileSync(docxPath));
   const xml = zip.file("word/document.xml").asText();
-  for (const m of xml.matchAll(PLACEHOLDER_RE)) {
-    // strip braces (and loop markers like {#x}/{/x}) to match coords.json key semantics
-    docTags.add(m[0].slice(1, -1).replace(/^[#/]/, "").replace(/[/]$/, ""));
+  // 占位符可能被 Word 跨 run 切裂（同一 {tag} 拆进多个 w:t——103 建设用砂实测 42/127
+  // 切裂，105 全连续仅属幸存）：按段落拼回逻辑文本再匹配，与 ps1 侧 Word Find
+  // （逻辑文本搜索）与 pass e（.//w:t InnerText 拼接）同语义。裸 XML 正则比对账
+  // Word 坐标面少键 = 假失败，已实证。
+  for (const p of xml.match(/<w:p[ >][\s\S]*?<\/w:p>/g) ?? []) {
+    const text = [...p.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map((m) => m[1]).join("");
+    for (const m of text.matchAll(PLACEHOLDER_RE)) {
+      // strip braces (and loop markers like {#x}/{/x}) to match coords.json key semantics
+      docTags.add(m[0].slice(1, -1).replace(/^[#/]/, "").replace(/[/]$/, ""));
+    }
   }
 } catch (err) {
   console.error(`failed to read placeholders from docx: ${err.message}`);

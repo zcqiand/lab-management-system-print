@@ -48,9 +48,14 @@ class TemplateRegistryTest {
   @Fn({"M01.F02.I02"})
   void loadTemplatesFromClasspathLoadsManifestAndAssets() throws IOException {
     TemplateRegistry registry = TemplateRegistry.loadTemplatesFromClasspath();
-    assertEquals(1, registry.list().size());
+    // 模板重建波试点批（2026-12-02）：105 抗压 + 105-2 抗渗 + 103-1 建设用砂 = 3 条
+    assertEquals(3, registry.list().size());
     assertEquals("105", registry.list().get(0).code());
     assertEquals("混凝土抗压强度检测报告", registry.list().get(0).name());
+    assertEquals("105-2", registry.list().get(1).code());
+    assertEquals("混凝土抗渗性能检测报告", registry.list().get(1).name());
+    assertEquals("103-1", registry.list().get(2).code());
+    assertEquals("建设用砂检测报告", registry.list().get(2).name());
     byte[] pdf = registry.get("105").orElseThrow().templateBytes();
     assertTrue(pdf.length > 4);
     assertEquals('%', pdf[0]);
@@ -117,12 +122,26 @@ class TemplateRegistryTest {
     TemplateRegistry registry = loadReal();
 
     List<TemplateRegistry.TemplateManifestItem> items = registry.list();
-    assertEquals(1, items.size(), "manifest 恰一条");
+    // 模板重建波试点批（2026-12-02）：3 条（105 抗压 + 105-2 抗渗 + 103-1 建设用砂），
+    // 装载序 = manifest 数组序，105 抗压恒为首条（PrintApiTest $[0].code="105" 依赖）
+    assertEquals(3, items.size(), "manifest 三条（试点批扩两条）");
     TemplateRegistry.TemplateManifestItem item = items.get(0);
     assertEquals("105", item.code());
     assertEquals("105_混凝土抗压强度检测报告.pdf", item.fileName());
     assertEquals("混凝土抗压强度检测报告", item.name());
     assertEquals(1, item.version());
+    TemplateRegistry.TemplateManifestItem anti = items.get(1);
+    assertEquals("105-2", anti.code());
+    assertEquals("105_混凝土抗渗性能检测报告.pdf", anti.fileName());
+    assertEquals("混凝土抗渗性能检测报告", anti.name());
+    assertEquals(1, anti.version());
+    assertEquals(List.of("jgmc", "bgmc"), registry.pageCenterTags("105-2"));
+    TemplateRegistry.TemplateManifestItem sand = items.get(2);
+    assertEquals("103-1", sand.code());
+    assertEquals("103_建设用砂检测报告.pdf", sand.fileName());
+    assertEquals("建设用砂检测报告", sand.name());
+    assertEquals(1, sand.version());
+    assertEquals(List.of("jgmc", "bgmc"), registry.pageCenterTags("103-1"));
 
     TemplateRegistry.TemplateEntry entry = registry.get("105").orElseThrow();
     byte[] bytes = entry.templateBytes();

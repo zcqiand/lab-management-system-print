@@ -54,8 +54,16 @@ const doc = await PDFDocument.load(readFileSync(pdfPath));
 const form = doc.getForm();
 const pages = doc.getPages();
 
-// 幂等：模板可能已建过域（标定迭代反复重跑）——先清空既有域再按 coords 重建
-for (const existing of form.getFields()) form.removeField(existing);
+// 幂等重建路径已证坏（105 抗渗试点实锤）：在已建域 PDF 上 removeField 后保存，
+// pdf-lib 产出的 xref 丢对象——92 域全死引用，内核拍平 NPE。fail-fast：拒收已建域
+// PDF，先重跑 export-template-pdf.mjs 产干净背景 PDF 再建域。
+if (form.getFields().length > 0) {
+  console.error(
+    `PDF 已含 ${form.getFields().length} 个 AcroForm 域——禁止在已建域 PDF 上重建` +
+      `（removeField 后 xref 坏，105 抗渗试点实锤）。先重跑 export-template-pdf.mjs。`,
+  );
+  process.exit(1);
+}
 
 // 域几何双模式（任务 12 标定）：
 //  - cell 模式（表内纯值格，coords 带 height>0 + cellLeft/cellWidth + XML 拓扑
@@ -353,10 +361,14 @@ for (const [tag, c] of Object.entries(coords)) {
       .filter((L) => L.x0 - 2 <= c.x && c.x <= L.x1 + 2)
       .sort((a, b) => b.y - a.y);
     const need = c.colCells + 1;
+    // 窗口选择在「目标格区间」上算距离（colCellIdx 那一格），不在整窗跨度上：
+    // 同页多表上下堆叠且同 x 对齐时（103 建设用砂实测），整窗含 markerY 的 dist=0
+    // 窗口不唯一，首窗偏向顶表——把 marker 定格进顶表同号格（118pt 实锤）。
+    // 目标格区间含 markerY ⇔ dist=0 且唯一贴近真表；歧义窗口在目标格维度上不再同分。
     let best = null;
     for (let i = 0; i + need <= colLines.length; i++) {
-      const top = colLines[i].y;
-      const bot = colLines[i + need - 1].y;
+      const top = colLines[i + c.colCellIdx].y;
+      const bot = colLines[i + c.colCellIdx + 1].y;
       const dist = markerY > top ? markerY - top : markerY < bot ? bot - markerY : 0;
       if (best === null || dist < best.dist) best = { i, dist };
     }
@@ -395,10 +407,11 @@ for (const [tag, c] of Object.entries(coords)) {
       );
     }
     const needX = c.rowBounds.length;
+    // 同横步：窗口选择在目标格区间 [iL, iR] 上算距离（多表左右同 x 对齐歧义同源）
     let bestX = null;
     for (let i = 0; i + needX <= rowLines.length; i++) {
-      const lf = rowLines[i].x;
-      const rt = rowLines[i + needX - 1].x;
+      const lf = rowLines[i + iL].x;
+      const rt = rowLines[i + iR].x;
       const dist = markerX < lf ? lf - markerX : markerX > rt ? markerX - rt : 0;
       if (bestX === null || dist < bestX.dist) bestX = { i, dist };
     }

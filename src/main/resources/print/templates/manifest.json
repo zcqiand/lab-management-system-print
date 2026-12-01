@@ -5,5 +5,19 @@
     "name": "混凝土抗压强度检测报告",
     "version": 1,
     "pageCenterTags": ["jgmc", "bgmc"]
+  },
+  {
+    "code": "105-2",
+    "fileName": "105_混凝土抗渗性能检测报告.pdf",
+    "name": "混凝土抗渗性能检测报告",
+    "version": 1,
+    "pageCenterTags": ["jgmc", "bgmc"]
+  },
+  {
+    "code": "103-1",
+    "fileName": "103_建设用砂检测报告.pdf",
+    "name": "建设用砂检测报告",
+    "version": 1,
+    "pageCenterTags": ["jgmc", "bgmc"]
   }
 ]
