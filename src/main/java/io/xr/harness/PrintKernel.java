@@ -267,6 +267,13 @@ public final class PrintKernel {
           // /Ff 双写 widget dict + merged 快照（spike 实锤：setField 只读 merged 生成外观，
           // 但 setField 后快照重建会丢 dict-only/merged-only 单写——/Q 双写指纹同款）。
           String value = renderValue(entry.getValue());
+          // R23（2026-12-02 修复批 ④）：窄域超长值字号步进缩减——先于 multiline 判定；
+          // 生效字号步进至换行外观装进 widget 高，缩后仍超宽才设 /Ff（短值零触碰）。
+          float fitted = fitFontSize(cjk, value, effectiveSize, form.getFieldPositions(name));
+          if (fitted < effectiveSize) {
+            effectiveSize = fitted;
+            form.setFieldProperty(name, "textsize", Float.valueOf(effectiveSize), null);
+          }
           if (isOverwide(cjk, value, effectiveSize, form.getFieldPositions(name))) {
             applyMultilineFlag(form.getFieldItem(name));
           }
@@ -349,6 +356,75 @@ public final class PrintKernel {
       valueWidth = Math.max(valueWidth, cjk.getWidthPoint(line, fontSize));
     }
     return valueWidth > rectWidth - MULTILINE_WIDTH_MARGIN_PT;
+  }
+
+  /**
+   * R23 floor（2026-12-02 修复批 ④，控制器裁定）：窄域超长值字号步进缩减下限——6.0pt 以下不再缩，接受 OpenPDF 外观 垂直裁剪（检测报告值必须可见，缩字号是
+   * PDF 表单标准行为；超出 widget 高扩行会叠邻行更不可取）。
+   */
+  static final float MIN_VALUE_FONT_SIZE = 6.0f;
+
+  /** R23 步进粒度：0.5pt/步（控制器裁定 R23）。 */
+  static final float FONT_SIZE_STEP = 0.5f;
+
+  /**
+   * 窄域超长值字号步进缩减（R23）：从生效字号起按 {@link #FONT_SIZE_STEP} 步进向下缩，直到换行外观（OpenPDF 折行模型：折行宽 = rect 宽 −{@link
+   * #MULTILINE_WIDTH_MARGIN_PT}；行 leading = fs×AWT_ASCENT（NotoSerifSC 实测 1.151，实装探针在案：62.1pt 盒高 9pt
+   * 容 6 行恰在边界）恰好装进 widget 高——即 lineCount×fs×AWT_ASCENT ≤ rectH。floor 仍装不下 → 返回 floor（接受外观垂直裁剪）。
+   *
+   * <p>装得下的值恒返回原字号——零触碰面（字节等价确定性前提）。rect 缺失/退化 → 原字号。
+   */
+  static float fitFontSize(BaseFont cjk, String value, float fontSize, float[] pos) {
+    if (pos == null || pos.length < 5) {
+      return fontSize;
+    }
+    float rectW = pos[3] - pos[1];
+    float rectH = pos[4] - pos[2];
+    if (rectW <= 0 || rectH <= 0) {
+      return fontSize;
+    }
+    float leadingFactor = cjk.getFontDescriptor(BaseFont.AWT_ASCENT, 1);
+    if (leadingFactor <= 0) {
+      return fontSize;
+    }
+    float fs = fontSize;
+    while (fs > MIN_VALUE_FONT_SIZE
+        && wrappedLineCount(cjk, value, rectW - MULTILINE_WIDTH_MARGIN_PT, fs) * fs * leadingFactor
+            > rectH) {
+      fs = Math.max(MIN_VALUE_FONT_SIZE, fs - FONT_SIZE_STEP);
+    }
+    return fs;
+  }
+
+  /**
+   * OpenPDF 折行模型行数：值按 \n 分段；段内贪心逐字累计字宽（{@link BaseFont#getWidthPoint}），超 {@code wrapWidth} 即折行。与内核
+   * multiline 外观生成同折行宽语义（rect 宽 −{@link #MULTILINE_WIDTH_MARGIN_PT}）。
+   */
+  static int wrappedLineCount(BaseFont cjk, String value, float wrapWidth, float fontSize) {
+    int total = 0;
+    for (String para : value.split("\n", -1)) {
+      if (para.isEmpty()) {
+        total++;
+        continue;
+      }
+      int lines = 1;
+      float acc = 0;
+      int i = 0;
+      while (i < para.length()) {
+        int cp = para.codePointAt(i);
+        String ch = String.valueOf(Character.toChars(cp));
+        float w = cjk.getWidthPoint(ch, fontSize);
+        if (acc + w > wrapWidth) {
+          lines++;
+          acc = w;
+        } else {
+          acc += w;
+        }
+        i += ch.length();
+      }
+      total += lines;
+    }
+    return total;
   }
 
   /**

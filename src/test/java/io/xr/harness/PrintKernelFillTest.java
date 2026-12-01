@@ -557,6 +557,54 @@ class PrintKernelFillTest {
     return flags;
   }
 
+  // —— ⑦ 窄域字号步进缩减（2026-12-02 修复批 ④，控制器裁定 R23）——
+  //
+  // 窄域超长值：从生效字号起 0.5pt 步进向下缩，floor=6.0pt；缩到 floor 仍容不下才接受
+  // OpenPDF 外观垂直裁剪（现状行为）。理由：检测报告值必须可见，缩字号是 PDF 表单标准
+  // 行为；超出 widget 高扩行会叠邻行更不可取。收偿挂账⑧折行钉值完整性断言。
+
+  /**
+   * floor 行为钉：50 字超长值（9pt 恒装不下，任意可用字号都装不下）字号步进须止于 6.0pt—— floor 以下不再缩，接受外观垂直裁剪。DA 面（未拍平）断言，落点=step
+   * 期 setFieldProperty。
+   */
+  @Test
+  @Fn({"M01.F01.I01"})
+  void overwideNarrowValueShrinksToFloorFontSize() throws IOException {
+    byte[] template = templateBytes();
+    byte[] out =
+        PrintKernel.renderReport(
+            template,
+            Map.of("p0_lq", PrintKernel.FieldValue.of(OVERWIDE_VALUE)),
+            new PrintKernel.TemplateConfig(),
+            false);
+    assertEquals(6.0f, daFontSize(out, "p0_lq"), "R23 floor：窄域超长值字号步进须止于 6.0pt（DA 面）");
+  }
+
+  /**
+   * 值完整性断言（挂账⑧收偿）：28 罕见字（5 字族循环，{@link #OVERWIDE_VALUE} 同族——字体 实测全覆盖、不出现在模板静态文本）。p1_dbz（rect
+   * 45.6×62.1pt）：9pt 下折 7 行、盒高只容 6 行（现状=第 7 行 4 字被裁，实装探针在案：9pt 容量=6 行，leading=fs×AWT_ASCENT 1.151）；
+   * R23 步进后须全 28 字可见（rect 夹取逐字计数守恒：曦/鑫/淼 各 6 次、焱/壹 各 5 次）且字号 确有步进（<9pt）、floor 未破（≥6.0pt）。
+   */
+  @Test
+  @Fn({"M01.F01.I01"})
+  void overwideValueShrinkKeepsAllCharsVisibleAndConserved() throws IOException {
+    byte[] template = templateBytes();
+    KernelLens.FieldRect rect = KernelLens.fieldRects(template).get("p1_dbz");
+    String value = "曦鑫淼焱壹".repeat(5) + "曦鑫淼";
+    byte[] out =
+        PrintKernel.renderReport(
+            template,
+            Map.of("p1_dbz", PrintKernel.FieldValue.of(value)),
+            new PrintKernel.TemplateConfig());
+    assertEquals(6, KernelLens.countInRect(out, rect, "曦"), "曦 须全可见（6 次）");
+    assertEquals(6, KernelLens.countInRect(out, rect, "鑫"), "鑫 须全可见（6 次）");
+    assertEquals(6, KernelLens.countInRect(out, rect, "淼"), "淼 须全可见（6 次）");
+    assertEquals(5, KernelLens.countInRect(out, rect, "焱"), "焱 须全可见（5 次）");
+    assertEquals(5, KernelLens.countInRect(out, rect, "壹"), "壹 须全可见（5 次）");
+    float size = KernelLens.sizeInRect(out, rect, "曦鑫");
+    assertTrue(size >= 6.0f && size < 8.99f, "字号须步进（<9pt，实得 " + size + "）且不破 floor（≥6.0pt）");
+  }
+
   private static final String FONT_KEY_PLACEHOLDER = "NotoSerifSC-Regular.ttf";
 
   // —— 值类型：Number / List 收敛 ——
