@@ -1,0 +1,170 @@
+// Node wrapper for the Word COM template export pipeline.
+// Usage: node scripts/export-template-pdf.mjs <basename>
+//   e.g. node scripts/export-template-pdf.mjs 105_混凝土抗压强度检测报告
+//
+// Runs scripts/export-template-pdf.ps1 (Word COM automation) with a hard 60s timeout.
+// Prints the two artifact paths to stdout on success:
+//   src/data/templates/<basename>.pdf
+//   src/data/templates/<basename>.coords.json
+//
+// Exit codes: 0 ok / 1 usage or export failure / 2 timeout (WINWORD residue killed)
+
+import { spawn } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import pizzip from "pizzip"; // docxtemplater dep, already in node_modules - no new dependency
+
+const TIMEOUT_MS = 60_000;
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const ps1Path = path.join(repoRoot, "scripts", "export-template-pdf.ps1");
+
+const basename = process.argv[2];
+if (!basename) {
+  console.error("usage: node scripts/export-template-pdf.mjs <basename>");
+  process.exit(1);
+}
+
+const docxPath = path.join(repoRoot, "src", "main", "resources", "print", "templates", `${basename}.docx`);
+if (!existsSync(docxPath)) {
+  console.error(`docx not found: ${docxPath}`);
+  process.exit(1);
+}
+
+const listWordPids = () =>
+  new Promise((resolve) => {
+    const p = spawn("tasklist", ["/FI", "IMAGENAME eq WINWORD.EXE", "/FO", "CSV", "/NH"], {
+      shell: false,
+    });
+    let out = "";
+    p.stdout.on("data", (d) => (out += d));
+    p.on("close", () => {
+      const pids = [];
+      for (const line of out.split(/\r?\n/)) {
+        const m = line.match(/^"WINWORD\.EXE","(\d+)"/i);
+        if (m) pids.push(Number(m[1]));
+      }
+      resolve(pids);
+    });
+    p.on("error", () => resolve([]));
+  });
+
+const killPids = (pids) => {
+  for (const pid of pids) {
+    try {
+      spawn("taskkill", ["/PID", String(pid), "/F"], { shell: false });
+    } catch {
+      /* best effort */
+    }
+  }
+};
+
+const preExisting = await listWordPids();
+
+const child = spawn(
+  "powershell.exe",
+  [
+    "-NoProfile",
+    "-ExecutionPolicy",
+    "Bypass",
+    "-File",
+    ps1Path,
+    "-BaseName",
+    basename,
+  ],
+  { cwd: repoRoot, stdio: ["ignore", "pipe", "pipe"] },
+);
+
+let stdout = "";
+let stderr = "";
+child.stdout.on("data", (d) => (stdout += d));
+child.stderr.on("data", (d) => (stderr += d));
+
+const timedOut = await new Promise((resolve) => {
+  const timer = setTimeout(() => {
+    try {
+      child.kill();
+    } catch {
+      /* already gone */
+    }
+    resolve(true);
+  }, TIMEOUT_MS);
+  child.on("close", () => {
+    clearTimeout(timer);
+    resolve(false);
+  });
+  child.on("error", () => {
+    clearTimeout(timer);
+    resolve(true);
+  });
+});
+
+if (timedOut) {
+  // abnormal path: hard-kill WINWORD processes spawned by this run
+  const now = await listWordPids();
+  killPids(now.filter((pid) => !preExisting.includes(pid)));
+  console.error(`export-template-pdf timed out after ${TIMEOUT_MS}ms; WINWORD residue killed`);
+  process.exit(2);
+}
+
+if (child.exitCode !== 0) {
+  console.error(`export-template-pdf.ps1 failed (exit ${child.exitCode})`);
+  if (stderr.trim()) console.error(stderr.trim());
+  process.exit(1);
+}
+
+const pdfPath = path.join(repoRoot, "src", "main", "resources", "print", "templates", `${basename}.pdf`);
+const coordsPath = path.join(repoRoot, "src", "main", "resources", "print", "templates", `${basename}.coords.json`);
+
+if (!existsSync(pdfPath) || !existsSync(coordsPath)) {
+  console.error("ps1 reported success but artifacts are missing on disk");
+  if (stderr.trim()) console.error(stderr.trim());
+  process.exit(1);
+}
+
+// ---- completeness reconciliation ----
+// Source of truth: unique `{tag}` occurrences in word/document.xml of the source
+// docx vs coords.json keys (excluding _meta). Any mismatch = partial coordinate
+// loss (silent value drop) and must fail the run.
+// Note: the docx on disk is never saved back, so the post-deletion residual
+// check runs inside the ps1 against the live document (exit != 0 on residue).
+const PLACEHOLDER_RE = /\{[a-zA-Z_][a-zA-Z0-9_]*\}/g;
+
+const docTags = new Set();
+try {
+  const zip = pizzip(readFileSync(docxPath));
+  const xml = zip.file("word/document.xml").asText();
+  for (const m of xml.matchAll(PLACEHOLDER_RE)) {
+    // strip braces (and loop markers like {#x}/{/x}) to match coords.json key semantics
+    docTags.add(m[0].slice(1, -1).replace(/^[#/]/, "").replace(/[/]$/, ""));
+  }
+} catch (err) {
+  console.error(`failed to read placeholders from docx: ${err.message}`);
+  process.exit(1);
+}
+
+let coordsTags;
+try {
+  const coordsDoc = JSON.parse(readFileSync(coordsPath, "utf-8"));
+  coordsTags = new Set(Object.keys(coordsDoc).filter((k) => k !== "_meta"));
+} catch (err) {
+  console.error(`failed to parse coords.json: ${err.message}`);
+  process.exit(1);
+}
+
+const missing = [...docTags].filter((t) => !coordsTags.has(t));
+const extra = [...coordsTags].filter((t) => !docTags.has(t));
+if (docTags.size !== coordsTags.size || missing.length > 0 || extra.length > 0) {
+  console.error(
+    `coords reconciliation failed: docx has ${docTags.size} unique placeholder tags, ` +
+      `coords.json has ${coordsTags.size}` +
+      (missing.length ? `; missing from coords: ${missing.join(", ")}` : "") +
+      (extra.length ? `; unexpected in coords: ${extra.join(", ")}` : ""),
+  );
+  process.exit(1);
+}
+
+console.log(pdfPath);
+console.log(coordsPath);
+console.log(`reconciled: ${coordsTags.size}/${docTags.size} placeholder tags, 0 residual`);
