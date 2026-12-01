@@ -41,6 +41,32 @@ class TemplateRegistryTest {
   private static final String TEMPLATE_RESOURCE = "/print/templates/105_混凝土抗压强度检测报告.pdf";
   private static final String FONT_RESOURCE = "/print/assets/fonts/NotoSerifSC-Regular.ttf";
 
+  // —— classpath 工厂与 fieldKeys accessor（R14，Task 8 API 接线面） ——
+
+  @Test
+  @Fn({"M01.F02.I02"})
+  void loadTemplatesFromClasspathLoadsManifestAndAssets() throws IOException {
+    TemplateRegistry registry = TemplateRegistry.loadTemplatesFromClasspath();
+    assertEquals(1, registry.list().size());
+    assertEquals("105", registry.list().get(0).code());
+    assertEquals("混凝土抗压强度检测报告", registry.list().get(0).name());
+    byte[] pdf = registry.get("105").orElseThrow().templateBytes();
+    assertTrue(pdf.length > 4);
+    assertEquals('%', pdf[0]);
+    assertTrue(registry.fontBytes().length > 0);
+  }
+
+  @Test
+  @Fn({"M01.F02.I02"})
+  void fieldKeysAccessorReturnsDerivedKeysAndUnknownThrows() throws IOException {
+    TemplateRegistry registry = TemplateRegistry.loadTemplatesFromClasspath();
+    List<String> keys = registry.fieldKeys("105");
+    assertTrue(keys.size() >= 89, "105 模板应有 89 个 text 域");
+    assertEquals(keys, new java.util.ArrayList<>(new TreeSet<>(keys)), "键清单须升序");
+    assertThrows(
+        IllegalArgumentException.class, () -> registry.fieldKeys("999"), "unknown code 须 throw");
+  }
+
   // —— 资源与装载工具 ——
 
   private static byte[] resource(String path) throws IOException {
