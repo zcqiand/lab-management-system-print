@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!--
+      Spring Boot 3.x + Java 17 + JUnit5 + Spotless + SpotBugs。
+      这是脚手架。spotless / spotbugs 已在 <build><plugins> 声明并接入 L1/L2 门。
+      路径与版本耦合由适配器管理；项目要换栈，跑 scripts/upgrade_project.py 或联系 operator。
+    -->
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.4.1</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>lab-management-system-print</groupId>
+    <artifactId>lab-management-system-print</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <name>报告打印服务</name>
+    <description>报告打印服务</description>
+
+    <!-- 仓库：aliyun（值表裁定；家族 springboot 走默认 central，print 显式声明——CN 网络下 central 慢且 spike 实证 aliyun 可解析 openpdf 3.0.6） -->
+    <repositories>
+        <repository>
+            <id>aliyun</id>
+            <url>https://maven.aliyun.com/repository/public</url>
+        </repository>
+    </repositories>
+
+    <properties>
+        <!-- Java 21 与家族 springboot 仓同源（骨架默认 17 已按家族钉版上翻）。 -->
+        <java.version>21</java.version>
+        <maven.compiler.release>21</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <spotless.version>2.43.0</spotless.version>
+        <spotbugs.version>4.9.3.2</spotbugs.version>
+        <openpdf.version>3.0.6</openpdf.version>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter</artifactId>
+        </dependency>
+        <!-- REST 控制器。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <!-- 认证：Spring Security OAuth2 Resource Server（JWT 验证）。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+        </dependency>
+        <!--
+          /actuator/health 健康探针：家族统一姿态（本批未进 deploy 链，进链时 HEALTHCHECK 用）。
+          SecurityConfig 必须 permitAll /actuator/**（saas-springboot 教训在家族 pom 注释）。
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <!-- @Valid 校验。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+        <!--
+          渲染内核：OpenPDF 3.0.6（B 路线，LGPL+MPL）。
+          无 DB 依赖——纯渲染器边界（spec 反目标：不连家族 PG 不存档），
+          骨架自带的 JPA/hibernate-community/postgresql/sqlite-jdbc 四件已裁。
+        -->
+        <dependency>
+            <groupId>com.github.librepdf</groupId>
+            <artifactId>openpdf</artifactId>
+            <version>${openpdf.version}</version>
+        </dependency>
+
+        <!-- 测试 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!--
+          监听 HarnessTraceListener 的 SPI 在 test scope。
+          spring-boot-starter-test 不显式带这两个，需要手动加。
+        -->
+        <dependency>
+            <groupId>org.junit.platform</groupId>
+            <artifactId>junit-platform-launcher</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+            <!-- L1 格式：spotless 用 google-java-format。跑 mvn spotless:apply 自动修复。 -->
+            <plugin>
+                <groupId>com.diffplug.spotless</groupId>
+                <artifactId>spotless-maven-plugin</artifactId>
+                <version>${spotless.version}</version>
+                <configuration>
+                    <java>
+                        <googleJavaFormat>
+                            <version>1.25.2</version>
+                            <style>GOOGLE</style>
+                        </googleJavaFormat>
+                    </java>
+                </configuration>
+            </plugin>
+            <!-- L2 静态检查：spotbugs effort=Max / threshold=Low。新增 warning 不会立即阻断，需升级 effort 才上。 -->
+            <plugin>
+                <groupId>com.github.spotbugs</groupId>
+                <artifactId>spotbugs-maven-plugin</artifactId>
+                <version>${spotbugs.version}</version>
+                <configuration>
+                    <effort>Max</effort>
+                    <threshold>Low</threshold>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>
