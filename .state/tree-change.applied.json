@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "approved": false,
+  "base_sha": "778622e45ecbdd56",
+  "summary": "print 仓功能树首建：M01 报告打印渲染（渲染内核/模板资产/API 三功能七子项，骨架占位 M01.F01/M01.F01.I01 改述消费）",
+  "changes": [
+    {
+      "id": "M01.F01",
+      "action": "变更",
+      "name": "渲染内核",
+      "reason": "骨架占位改述：OpenPDF AcroForm 填域（setField/setFieldProperty 逐域字号/居中/CJK 子集嵌入），spec 2026-12-01-print-service-design.md Task 5"
+    },
+    {
+      "id": "M01.F01.I01",
+      "action": "变更",
+      "name": "填域渲染",
+      "reason": "骨架占位改述：AcroForm 逐域填值+字号+水平居中+CJK 子集字体嵌入（Identity-H）"
+    },
+    {
+      "id": "M01.F01.I02",
+      "action": "新增",
+      "name": "拍平与确定性",
+      "reason": "setFormFlattening 一键拍平 0 widget 残留；确定性=元数据钉版+子集 tag 与文件 /ID 后处理等长钉死；字节等价回归测防线"
+    },
+    {
+      "id": "M01.F02",
+      "action": "新增",
+      "name": "模板资产与 manifest",
+      "reason": "模板源头资产（PDF/docx/fields json/manifest/字体）与构建管线、装载 registry，spec Task 3/4/7"
+    },
+    {
+      "id": "M01.F02.I01",
+      "action": "新增",
+      "name": "模板 fields json 构建管线",
+      "reason": "build-template-fields/gen-template-index/export-template-pdf 三脚本（nextjs 原样迁入）+ manifest 守卫"
+    },
+    {
+      "id": "M01.F02.I02",
+      "action": "新增",
+      "name": "模板装载 registry",
+      "delivery": "仅后端",
+      "reason": "manifest+PDF+字体启动常驻（loadTemplates/TemplateRegistry），validateFields 缺失键清单"
+    },
+    {
+      "id": "M01.F03",
+      "action": "新增",
+      "name": "打印服务 API",
+      "reason": "render/templates/schema 三端点 + requireTenant 鉴权 + 家族错误形状（400/404/401/403），spec Task 8/9"
+    },
+    {
+      "id": "M01.F03.I01",
+      "action": "新增",
+      "name": "render 端点",
+      "reason": "POST /api/print/render {templateCode,fields} → application/pdf 字节；400 FIELD_SCHEMA_MISMATCH / 404 TEMPLATE_NOT_FOUND"
+    },
+    {
+      "id": "M01.F03.I02",
+      "action": "新增",
+      "name": "templates/schema 端点",
+      "reason": "GET /api/print/templates 清单 + GET /api/print/templates/{code}/schema 字段键"
+    },
+    {
+      "id": "M01.F03.I03",
+      "action": "新增",
+      "name": "鉴权与错误形状",
+      "reason": "requireTenant 家族同款 Bearer+租户头；401/403 家族标准形状；错误 body {code,message} 统一"
+    }
+  ],
+  "sync_files": [],
+  "applied_at": "2026-12-01T13:31:04+0800"
+}

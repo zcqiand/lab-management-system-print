@@ -28,21 +28,39 @@
 
 | 模块 ID | 模块名称 | 说明 | 状态 |
 |---|---|---|---|
-| M01 | （待填） | | 规划 |
+| M01 | 报告打印渲染 | PDF 报告填域渲染服务：渲染内核（OpenPDF）/模板资产与 manifest/打印服务 API | 规划 |
 
 ---
 
-## M01 （待填）
+## M01 报告打印渲染
 
 | 功能 ID | 功能名称 | 说明 | 状态 |
 |---|---|---|---|
-| M01.F01 | （待填） | | 规划 |
+| M01.F01 | 渲染内核 | OpenPDF AcroForm 填域（setField/setFieldProperty 逐域字号/居中/CJK 子集嵌入）、一键拍平与确定性（spec 2026-12-01-print-service-design.md） | 规划 |
+| M01.F02 | 模板资产与 manifest | 模板源头资产（PDF/docx/fields json/manifest/字体）与构建管线、装载 registry | 规划 |
+| M01.F03 | 打印服务 API | render/templates/schema 三端点 + requireTenant 鉴权 + 家族错误形状 | 规划 |
 
-### M01.F01 （待填）
+### M01.F01 渲染内核
 
 | 子项 ID | 名称 | 类型 | 交付 | 说明 | 状态 |
 |---|---|---|---|---|---|
-| M01.F01.I01 | （待填） | 查询 | 后端 | | 规划 |
+| M01.F01.I01 | 填域渲染 | 接口 | 仅后端 | AcroForm 逐域填值+字号+水平居中+CJK 子集字体嵌入（Identity-H） | 规划 |
+| M01.F01.I02 | 拍平与确定性 | 接口 | 仅后端 | setFormFlattening 一键拍平 0 widget 残留；确定性=元数据钉版+子集 tag 与文件 /ID 后处理等长钉死；字节等价回归测防线 | 规划 |
+
+### M01.F02 模板资产与 manifest
+
+| 子项 ID | 名称 | 类型 | 交付 | 说明 | 状态 |
+|---|---|---|---|---|---|
+| M01.F02.I01 | 模板 fields json 构建管线 | 接口 | 仅后端 | build-template-fields/gen-template-index/export-template-pdf 三脚本（nextjs 原样迁入）+ manifest 守卫 | 规划 |
+| M01.F02.I02 | 模板装载 registry | 接口 | 仅后端 | manifest+PDF+字体启动常驻（loadTemplates/TemplateRegistry），validateFields 缺失键清单 | 规划 |
+
+### M01.F03 打印服务 API
+
+| 子项 ID | 名称 | 类型 | 交付 | 说明 | 状态 |
+|---|---|---|---|---|---|
+| M01.F03.I01 | render 端点 | 接口 | 仅后端 | POST /api/print/render {templateCode,fields} → application/pdf 字节；400 FIELD_SCHEMA_MISMATCH / 404 TEMPLATE_NOT_FOUND | 规划 |
+| M01.F03.I02 | templates/schema 端点 | 接口 | 仅后端 | GET /api/print/templates 清单 + GET /api/print/templates/{code}/schema 字段键 | 规划 |
+| M01.F03.I03 | 鉴权与错误形状 | 接口 | 仅后端 | requireTenant 家族同款 Bearer+租户头；401/403 家族标准形状；错误 body {code,message} 统一 | 规划 |
 
 ---
 
