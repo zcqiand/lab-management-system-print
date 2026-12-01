@@ -39,6 +39,35 @@ import org.openpdf.text.pdf.PdfReader;
  */
 class TemplateRegistryTest {
 
+  /**
+   * 期望清单（模板重建波量产批 2026-12-02）：105 抗压钉首（PrintApiTest $[0].code="105" 依赖）， 其余 basename 升序（JS UTF-16 序
+   * = RN 序）。四探针 + PNG 目检面见 _work/template-wave/rollout-report.md；NEEDS_CONTEXT 8 件不在册。
+   */
+  private static final String[][] EXPECTED = {
+    {"105", "105_混凝土抗压强度检测报告.pdf", "混凝土抗压强度检测报告"},
+    {"102-1", "102_钢筋力学性能、工艺性能、重量偏差检测报告.pdf", "钢筋力学性能、工艺性能、重量偏差检测报告"},
+    {"103-1", "103_建设用砂检测报告.pdf", "建设用砂检测报告"},
+    {"103-5", "103_轻集料检测报告.pdf", "轻集料检测报告"},
+    {"104-1", "104_墙板检测报告.pdf", "墙板检测报告"},
+    {"104-2", "104_混凝土瓦检测报告.pdf", "混凝土瓦检测报告"},
+    {"104-3", "104_烧结瓦检测报告.pdf", "烧结瓦检测报告"},
+    {"104-4", "104_砖检测报告.pdf", "砖检测报告"},
+    {"104-5", "104_蒸压加气混凝土砌块检测报告.pdf", "蒸压加气混凝土砌块检测报告"},
+    {"105-2", "105_混凝土抗渗性能检测报告.pdf", "混凝土抗渗性能检测报告"},
+    {"106-1", "106_混凝土外加剂检测报告.pdf", "混凝土外加剂检测报告"},
+    {"106-2", "106_混凝土膨胀剂检测报告.pdf", "混凝土膨胀剂检测报告"},
+    {"107-1", "107_矿粉检测报告.pdf", "矿粉检测报告"},
+    {"107-2", "107_粉煤灰检测报告.pdf", "粉煤灰检测报告"},
+    {"108-1", "108_建筑砂浆检测报告.pdf", "建筑砂浆检测报告"},
+    {"109-1", "109_土工击实检测报告.pdf", "土工击实检测报告"},
+    {"109-2", "109_土工压实度检测报告（灌砂法）.pdf", "土工压实度检测报告（灌砂法）"},
+    {"109-3", "109_土工压实度检测报告（环刀法）.pdf", "土工压实度检测报告（环刀法）"},
+    {"110-1", "110_防水卷材检测报告.pdf", "防水卷材检测报告"},
+    {"110-2", "110_防水密封材料检测报告.pdf", "防水密封材料检测报告"},
+    {"110-3", "110_防水材料检测报告.pdf", "防水材料检测报告"},
+    {"110-4", "110_防水涂料检测报告.pdf", "防水涂料检测报告"},
+  };
+
   private static final String MANIFEST_RESOURCE = "/print/templates/manifest.json";
   private static final String TEMPLATE_RESOURCE = "/print/templates/105_混凝土抗压强度检测报告.pdf";
   private static final String FONT_RESOURCE = "/print/assets/fonts/NotoSerifSC-Regular.ttf";
@@ -49,14 +78,12 @@ class TemplateRegistryTest {
   @Fn({"M01.F02.I02"})
   void loadTemplatesFromClasspathLoadsManifestAndAssets() throws IOException {
     TemplateRegistry registry = TemplateRegistry.loadTemplatesFromClasspath();
-    // 模板重建波试点批（2026-12-02）：105 抗压 + 105-2 抗渗 + 103-1 建设用砂 = 3 条
-    assertEquals(3, registry.list().size());
-    assertEquals("105", registry.list().get(0).code());
-    assertEquals("混凝土抗压强度检测报告", registry.list().get(0).name());
-    assertEquals("105-2", registry.list().get(1).code());
-    assertEquals("混凝土抗渗性能检测报告", registry.list().get(1).name());
-    assertEquals("103-1", registry.list().get(2).code());
-    assertEquals("建设用砂检测报告", registry.list().get(2).name());
+    // 模板重建波量产批（2026-12-02）：EXPECTED 表（105 钉首 + basename 升序，含试点 105-2 抗渗）
+    assertEquals(EXPECTED.length, registry.list().size());
+    for (int i = 0; i < EXPECTED.length; i++) {
+      assertEquals(EXPECTED[i][0], registry.list().get(i).code(), "序 " + i + " code");
+      assertEquals(EXPECTED[i][2], registry.list().get(i).name(), "序 " + i + " name");
+    }
     byte[] pdf = registry.get("105").orElseThrow().templateBytes();
     assertTrue(pdf.length > 4);
     assertEquals('%', pdf[0]);
@@ -123,26 +150,22 @@ class TemplateRegistryTest {
     TemplateRegistry registry = loadReal();
 
     List<TemplateRegistry.TemplateManifestItem> items = registry.list();
-    // 模板重建波试点批（2026-12-02）：3 条（105 抗压 + 105-2 抗渗 + 103-1 建设用砂），
+    // 模板重建波量产批（2026-12-02）：EXPECTED 表（105 钉首 + basename 升序），
     // 装载序 = manifest 数组序，105 抗压恒为首条（PrintApiTest $[0].code="105" 依赖）
-    assertEquals(3, items.size(), "manifest 三条（试点批扩两条）");
+    assertEquals(EXPECTED.length, items.size(), "manifest 条数 = EXPECTED 表");
+    for (int i = 0; i < EXPECTED.length; i++) {
+      TemplateRegistry.TemplateManifestItem item = items.get(i);
+      assertEquals(EXPECTED[i][0], item.code(), "序 " + i + " code");
+      assertEquals(EXPECTED[i][1], item.fileName(), "序 " + i + " fileName");
+      assertEquals(EXPECTED[i][2], item.name(), "序 " + i + " name");
+      assertEquals(1, item.version(), "序 " + i + " version");
+      assertEquals(
+          List.of("jgmc", "bgmc"),
+          registry.pageCenterTags(item.code()),
+          "序 " + i + " pageCenterTags");
+      assertEquals("bgbh", registry.titleField(item.code()), "序 " + i + " titleField");
+    }
     TemplateRegistry.TemplateManifestItem item = items.get(0);
-    assertEquals("105", item.code());
-    assertEquals("105_混凝土抗压强度检测报告.pdf", item.fileName());
-    assertEquals("混凝土抗压强度检测报告", item.name());
-    assertEquals(1, item.version());
-    TemplateRegistry.TemplateManifestItem anti = items.get(1);
-    assertEquals("105-2", anti.code());
-    assertEquals("105_混凝土抗渗性能检测报告.pdf", anti.fileName());
-    assertEquals("混凝土抗渗性能检测报告", anti.name());
-    assertEquals(1, anti.version());
-    assertEquals(List.of("jgmc", "bgmc"), registry.pageCenterTags("105-2"));
-    TemplateRegistry.TemplateManifestItem sand = items.get(2);
-    assertEquals("103-1", sand.code());
-    assertEquals("103_建设用砂检测报告.pdf", sand.fileName());
-    assertEquals("建设用砂检测报告", sand.name());
-    assertEquals(1, sand.version());
-    assertEquals(List.of("jgmc", "bgmc"), registry.pageCenterTags("103-1"));
 
     TemplateRegistry.TemplateEntry entry = registry.get("105").orElseThrow();
     byte[] bytes = entry.templateBytes();
