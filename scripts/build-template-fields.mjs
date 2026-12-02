@@ -548,6 +548,29 @@ for (const [tag, c] of Object.entries(coords)) {
 
 const out = await doc.save();
 writeFileSync(pdfPath, out);
+
+// ---- probe gate (docx-fix batch D, 2026-12-02): committed clean check ----
+// (1) page ledger: committed pages == coords._meta.pagesFromDocx (docx clean
+//     export page count recorded at export); (2) committed zero-marker.
+{
+  const { spawn } = await import("node:child_process");
+  const probe = spawn(
+    "python",
+    ["-I", join(root, "scripts", "probe-committed-fields.py"), pdfPath, coordsPath],
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+  let probeOut = "";
+  probe.stdout.on("data", (d) => (probeOut += d));
+  probe.stderr.on("data", (d) => (probeOut += d));
+  const rc = await new Promise((resolve) => probe.on("close", resolve));
+  if (rc !== 0) {
+    console.error(probeOut.trim());
+    console.error("probe-committed-fields gate failed");
+    process.exit(1);
+  }
+  console.log(probeOut.trim());
+}
+
 console.log(
   JSON.stringify({
     basename,

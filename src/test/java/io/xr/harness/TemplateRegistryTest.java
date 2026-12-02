@@ -351,6 +351,58 @@ class TemplateRegistryTest {
     assertEquals(List.of("不存在的域"), registry.validateFields("105", withExtra), "对称差：未知键恰好单独报出");
   }
 
+  // —— ⑤ 页数台账（docx-fix 批 2026-12-02）：committed PDF 页数 == docx 干净导出基线 ——
+  // 空白页 7 件修源后 3→2；102-1/103-3 正文自然溢流保持 3 页；其余 2 页。
+  // 基线变更属有意改位批（R24 上提 + 空白页修源），随批重钉。
+
+  /** 期望页数基线（docx-fix 批 2026-12-02）：code → committed PDF 页数。 */
+  private static final java.util.Map<String, Integer> EXPECTED_PAGES =
+      java.util.Map.ofEntries(
+          java.util.Map.entry("105", 2),
+          java.util.Map.entry("101", 2),
+          java.util.Map.entry("102-1", 3),
+          java.util.Map.entry("102-2", 2),
+          java.util.Map.entry("102-3", 2),
+          java.util.Map.entry("103-1", 2),
+          java.util.Map.entry("103-2", 2),
+          java.util.Map.entry("103-3", 3),
+          java.util.Map.entry("103-4", 2),
+          java.util.Map.entry("103-5", 2),
+          java.util.Map.entry("104-1", 2),
+          java.util.Map.entry("104-2", 2),
+          java.util.Map.entry("104-3", 2),
+          java.util.Map.entry("104-4", 2),
+          java.util.Map.entry("104-5", 2),
+          java.util.Map.entry("105-2", 2),
+          java.util.Map.entry("105-3", 2),
+          java.util.Map.entry("106-1", 2),
+          java.util.Map.entry("106-2", 2),
+          java.util.Map.entry("107-1", 2),
+          java.util.Map.entry("107-2", 2),
+          java.util.Map.entry("108-1", 2),
+          java.util.Map.entry("108-2", 2),
+          java.util.Map.entry("109-1", 2),
+          java.util.Map.entry("109-2", 2),
+          java.util.Map.entry("109-3", 2),
+          java.util.Map.entry("110-1", 2),
+          java.util.Map.entry("110-2", 2),
+          java.util.Map.entry("110-3", 2),
+          java.util.Map.entry("110-4", 2));
+
+  @Test
+  @Fn({"M01.F02.I02"})
+  void committedTemplatePageCountsMatchBaseline() throws Exception {
+    TemplateRegistry registry = loadReal();
+    assertEquals(30, EXPECTED_PAGES.size(), "页数基线覆盖 30 条");
+    for (TemplateRegistry.TemplateManifestItem item : registry.list()) {
+      byte[] pdf = registry.get(item.code()).orElseThrow().templateBytes();
+      try (PdfReader reader = new PdfReader(pdf)) {
+        int pages = reader.getNumberOfPages();
+        assertEquals(EXPECTED_PAGES.get(item.code()), pages, item.code() + " committed 页数");
+      }
+    }
+  }
+
   // —— fail-fast 装载：manifest 引用 PDF 缺失 → throw ——
 
   @Test

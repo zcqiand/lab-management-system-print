@@ -176,6 +176,27 @@ if (docTags.size !== coordsTags.size || missing.length > 0 || extra.length > 0) 
   process.exit(1);
 }
 
+// ---- probe gate (docx-fix batch D, 2026-12-02): background clean check ----
+// (1) background zero-marker (值<N> 0 hits) + (2) page-ledger bookkeeping
+// (_meta.pagesFromDocx = docx clean-export page count; enforced at build).
+{
+  const probe = spawn(
+    "python",
+    ["-I", path.join(repoRoot, "scripts", "probe-background-clean.py"), pdfPath, coordsPath],
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+  let probeOut = "";
+  probe.stdout.on("data", (d) => (probeOut += d));
+  probe.stderr.on("data", (d) => (probeOut += d));
+  const rc = await new Promise((resolve) => probe.on("close", resolve));
+  if (rc !== 0) {
+    console.error(probeOut.trim());
+    console.error("probe-background-clean gate failed");
+    process.exit(1);
+  }
+  console.log(probeOut.trim());
+}
+
 console.log(pdfPath);
 console.log(coordsPath);
 console.log(`reconciled: ${coordsTags.size}/${docTags.size} placeholder tags, 0 residual`);
