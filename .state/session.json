@@ -1,13 +1,25 @@
 {
-  "schema": 1,
-  "project": "lab-management-system-print",
-  "current_task": "项目已初始化，等待第一个需求",
-  "done": ["脚手架生成，门禁全绿"],
-  "next": "跑 /req <需求原话> 落第一份需求文档，同时把 docs/functions/function-tree.md 填成真实功能清单",
-  "open_questions": [],
-  "dont": [
-    "不要改 .harness/stack.json 让门变松",
-    "不要给 skip 的测试挂功能 ID"
+  "current_task": "print 报告预览全波收官（2026-12-02）：修复批+模板波 30/30+docx 源修批全部审查 PASS，用户浏览器终验通过（『可以了』）",
+  "done": [
+    "HS256 验签接线（家族真 token，print ee73380 已推）+ CT HS256 直铸（65b4df2 已推）",
+    "修复批②③④⑤（print 08bf858 + nextjs 4051697，审查 PASS）",
+    "「88 域空白」根因=陈旧 bundle；模板波试点→量产→修复 8 件收口，30/30 上链（print 至 1ba0fc0）",
+    "docx 源修批（print b4a54c3+c302dbb / nextjs d2bdf1d / shared 84150f7 人批追认）：7 件空白页治本（101=2 页）+28 件首页上提 y=95pt（R24 对移）+探针两门永久化（页数对账+零 marker）+R25 页心之争收口（内核本就真页心 0.00pt，偏右=探针形状伪象）——审查 PASS",
+    "用户浏览器终验通过（2026-12-02『可以了』）"
   ],
-  "last_gate_passed_at": null
+  "next": "print deploy 链批立项（502 包装+fetch 超时随批不得再延）；四仓推送+suite gitlink 推进人安排；下批随手清偿挂账（probe② 读 src 真源/fitFontSize 守卫/GRID_SEED_TOL 拆名/MARKER_RE 前瞻面/105 docx worktree checkout）",
+  "open_questions": [
+    "下批随手清偿：probe② 改读 src 真源 / fitFontSize wrapWidth≤0 守卫 / GRID_SEED_TOL 拆名 / .mjs 死分支注释 / fitFontSize javadoc 升版锚",
+    "render 400 BAD_REQUEST 契约登记（shared 树人批另批）+ print 嵌套数组宽于契约裁定同批",
+    "pdf-lib 五件套退役（人批另批）",
+    "CT stack.json CONTRACT_TARGETS 手改（,print）——hook 拦模型改，等人",
+    "nextjs/suite 推送节奏（本地含平行批未推 commit）"
+  ],
+  "dont": [
+    "别再引用「17/89 漏印」——已退役；「88 域空白」=陈旧 bundle 指纹别当代码伤排",
+    "5215/5201 是控制器服务（b33smm3j8 / btozt4r0d），实现者代理不得动；停后必查孤儿进程（TaskStop 杀不死子进程）",
+    "写测试改测试后先跑 trace_cmd 再全门",
+    "TaskStop 停服务前别 rm .next（先停服务）",
+    "禁 sed -i 直写仓内文件（量产批自首形状，简报已明令）"
+  ]
 }
