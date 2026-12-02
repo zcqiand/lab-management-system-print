@@ -279,9 +279,10 @@ class PrintKernelFillTest {
   }
 
   /**
-   * 对齐 AP 语义断言（轮 2）：① pageCenterTags 两域行中心 = 页宽中心 ±2pt（nextjs 语义=Rect 横向归一化整页宽带 [0,pageW]
-   * 后居中——轴是页心，不是各自 rect 中心；轮 1 rect 中心居中把 值12(jgmc) 推到页右侧，目检红二实锤）； ② 其余 87 域左对齐：值文本 x0 ≈ rect x0 +
-   * 内边距（容差覆盖 OpenPDF 左对齐起画 margin）。
+   * 对齐 AP 语义断言（轮 2 + R25 收紧）：① pageCenterTags 两域行中心 = 页宽中心 ±0.5pt（nextjs 语义=Rect 横向归一化整页宽带
+   * [0,pageW] 后居中——轴是页心，不是各自 rect 中心；轮 1 rect 中心居中把 值12(jgmc) 推到页右侧，目检红二实锤；R25 2026-12-02
+   * 终验裁定「真页心」， CenterProbe 真路径 fitz 实测 101/105 两域 off=0.00pt，容差自 ±2pt 收紧至 ±0.5pt 钉死裁定）； ② 其余 87
+   * 域左对齐：值文本 x0 ≈ rect x0 + 内边距（容差覆盖 OpenPDF 左对齐起画 margin）。
    *
    * <p>指纹防线（承轮 1）：dict 回读是假绿面，断言全走拍平产物透镜几何。
    */
@@ -304,7 +305,7 @@ class PrintKernelFillTest {
       float[] ext = KernelLens.extentInRect(out, band, fillText(fills, tag));
       assertTrue(ext[0] <= ext[1], "页心域 " + tag + " 的值未被透镜捕获");
       double textCenter = (ext[0] + ext[1]) / 2.0;
-      assertEquals(pageW / 2.0, textCenter, 2.0, "页心域 " + tag + " 行中心须在页宽中心（轴=页心）");
+      assertEquals(pageW / 2.0, textCenter, 0.5, "页心域 " + tag + " 行中心须真页心（轴=页心，R25 终验裁定）");
     }
     // ② 其余 87 域左对齐
     for (int i = 0; i < names.size(); i++) {
@@ -328,6 +329,36 @@ class PrintKernelFillTest {
       return reader.getPageSize(1).getWidth();
     } finally {
       reader.close();
+    }
+  }
+
+  /**
+   * R25 真页心端到端钉（2026-12-02 终验裁定）：走真实 manifest 装载（{@link
+   * TemplateRegistry#loadTemplatesFromClasspath}）取 pageCenterTags/titleField——与 PrintController 生产
+   * 接线同构——渲染后拍平产物透镜量两域行中心，须 ±0.5pt 真页心。 防线对象=manifest 名单接进内核的整条链（名单断链/传空清单即红）。
+   *
+   * <p>指纹：KernelFillProbe 型探针渲染传空 pageCenterTags（保 rect 夹取审计语义），其产物两行偏右是探针形状，不是内核形状。
+   */
+  @Test
+  @Fn({"M01.F01.I01"})
+  void manifestPageCenterTagsTrueCenterViaRealRegistryPath() throws Exception {
+    TemplateRegistry registry = TemplateRegistry.loadTemplatesFromClasspath();
+    List<String> tags = registry.pageCenterTags("105");
+    assertEquals(List.of("jgmc", "bgmc"), tags, "105 manifest 页心名单");
+    byte[] tpl = registry.get("105").orElseThrow().templateBytes();
+    Map<String, KernelLens.FieldRect> rects = KernelLens.fieldRects(tpl);
+    Map<String, PrintKernel.FieldValue> fills = KernelLens.fill89();
+    byte[] out =
+        PrintKernel.renderReport(
+            tpl, fills, new PrintKernel.TemplateConfig(Map.of(), tags, registry.titleField("105")));
+    float pageW = pageWidth(tpl);
+    for (String tag : tags) {
+      KernelLens.FieldRect r = rects.get(tag);
+      KernelLens.FieldRect band = new KernelLens.FieldRect(r.page(), 0f, r.y0(), pageW, r.y1());
+      float[] ext = KernelLens.extentInRect(out, band, fillText(fills, tag));
+      assertTrue(ext[0] <= ext[1], "页心域 " + tag + " 的值未被透镜捕获");
+      double off = Math.abs((ext[0] + ext[1]) / 2.0 - pageW / 2.0);
+      assertTrue(off <= 0.5, tag + " 真页心偏差 " + off + "pt 超容差（R25 终验裁定）");
     }
   }
 
