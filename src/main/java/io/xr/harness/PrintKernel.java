@@ -276,8 +276,27 @@ public final class PrintKernel {
           }
           if (isOverwide(cjk, value, effectiveSize, form.getFieldPositions(name))) {
             applyMultilineFlag(form.getFieldItem(name));
+            // multiline 折行块垂直居中（2026-12-03 用户令）：OpenPDF multiline 外观天生顶锚
+            // （TextField.java multiline 分支 h=boxH−bw2−extraMarginTop，首基线=offsetX+h−BBOXURY
+            // → 折行块钉盒顶、下方空白；红目击：2 行块墨迹顶隙 −4.6 vs 底隙 39.4）。extraMarginTop=dy
+            // 直入 h → 整块下移 dy=(rectH−块高)/2；块高与折行判定同模型（wrappedLineCount×fs×
+            // AWT_ASCENT，fitFontSize 同款）。**用后即复位**：单行分支同样消费 extraMarginTop
+            // （drawText y=offsetY−extraMarginTop），不复位=后续所有单行域下坠。
+            float[] mpos = form.getFieldPositions(name);
+            if (mpos != null && mpos.length >= 5) {
+              float rectW = mpos[3] - mpos[1];
+              float rectH = mpos[4] - mpos[2];
+              float leadingFactor = cjk.getFontDescriptor(BaseFont.AWT_ASCENT, 1);
+              if (rectW > 0 && rectH > 0 && leadingFactor > 0) {
+                int n =
+                    wrappedLineCount(cjk, value, rectW - MULTILINE_WIDTH_MARGIN_PT, effectiveSize);
+                float dy = Math.max(0f, (rectH - n * effectiveSize * leadingFactor) / 2f);
+                form.setExtraMargin(0f, dy);
+              }
+            }
           }
           boolean ok = form.setField(name, value);
+          form.setExtraMargin(0f, 0f);
           if (!ok) {
             throw new IllegalStateException("setField 失败: " + name);
           }

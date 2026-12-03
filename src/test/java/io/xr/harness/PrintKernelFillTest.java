@@ -554,6 +554,98 @@ class PrintKernelFillTest {
         "超宽值折行后须不出格：最右段 x1 " + maxX1 + " > rect 右缘 " + rect.x1() + " +2pt");
   }
 
+  /**
+   * multiline 折行块垂直居中（2026-12-03 用户令）：OpenPDF multiline 外观天生顶锚（TextField multiline 分支
+   * h=boxH−extraMarginTop、首基线=offsetX+h−BBOXURY → 折行块钉在盒顶），目检红：样品牌号/工程部位/日期/
+   * 养护条件等折行域全部内容居上、下方大片空白。内核对 multiline 域 setField 前设 extraMarginTop=dy=（rectH−块高）/2 把外观整体下移
+   * dy（块高与折行判定同模型：wrappedLineCount×fs×AWT_ASCENT）；单行域零触碰（extraMarginTop 用后即复位）。断言：折行块墨迹顶隙≈底隙（±3pt，容
+   * leading 因子 AWT_ASCENT vs OpenPDF BBOXURY−BBOXLLY 的 ~1pt 因子差）。
+   */
+  @Test
+  @Fn({"M01.F01.I01"})
+  void overwideMultilineValueVerticallyCenteredInTallRect() throws IOException {
+    byte[] template = templateBytes();
+    KernelLens.FieldRect rect = KernelLens.fieldRects(template).get("p0_lq");
+    byte[] fontBytes = resource(FONT_RESOURCE);
+    org.openpdf.text.pdf.BaseFont cjk =
+        org.openpdf.text.pdf.BaseFont.createFont(
+            FONT_KEY_PLACEHOLDER,
+            org.openpdf.text.pdf.BaseFont.IDENTITY_H,
+            org.openpdf.text.pdf.BaseFont.EMBEDDED,
+            false,
+            fontBytes,
+            null);
+    // 探针值=恰好折 2 行（截图实况人群：日期/养护条件折两行，块高 2×9×1.151≈20.7 ≪ 盒高
+    // 62.1，顶锚空隙大）。50 字 OVERWIDE_VALUE 会被 R23 缩到块高≈盒高（dy≈0 无居中空间），
+    // 不是本断言人群。
+    int perLine =
+        (int) Math.floor(((rect.x1() - rect.x0()) - PrintKernel.MULTILINE_WIDTH_MARGIN_PT) / 9.0f);
+    assertTrue(perLine >= 1, "探针前置：p0_lq 单行容量 " + perLine + " 字，须 ≥1");
+    String twoLineValue = "甲".repeat(perLine + 1);
+    float valueWidth = cjk.getWidthPoint(twoLineValue, 9.0f);
+    assertTrue(
+        valueWidth > (rect.x1() - rect.x0()) - PrintKernel.MULTILINE_WIDTH_MARGIN_PT,
+        "探针前置：值宽 " + valueWidth + " 须超折行宽");
+
+    float[] pos = {1f, rect.x0(), rect.y0(), rect.x1(), rect.y1()};
+    float fs = PrintKernel.fitFontSize(cjk, twoLineValue, 9.0f, pos);
+    int lines =
+        PrintKernel.wrappedLineCount(
+            cjk, twoLineValue, (rect.x1() - rect.x0()) - PrintKernel.MULTILINE_WIDTH_MARGIN_PT, fs);
+    assertTrue(lines == 2, "探针前置：值须恰折 2 行（实折 " + lines + " 行，fs=" + fs + "）");
+    float leadingFactor = cjk.getFontDescriptor(org.openpdf.text.pdf.BaseFont.AWT_ASCENT, 1);
+    float bboxUry = cjk.getFontDescriptor(org.openpdf.text.pdf.BaseFont.BBOXURY, 1);
+    float bboxLly = cjk.getFontDescriptor(org.openpdf.text.pdf.BaseFont.BBOXLLY, 1);
+
+    byte[] out =
+        PrintKernel.renderReport(
+            template,
+            Map.of("p0_lq", PrintKernel.FieldValue.of(twoLineValue)),
+            new PrintKernel.TemplateConfig());
+    java.util.TreeSet<Float> baselines = new java.util.TreeSet<>();
+    int valueSegments = 0;
+    try (PdfReader reader = new PdfReader(out)) {
+      for (int p = 1; p <= reader.getNumberOfPages(); p++) {
+        for (org.openpdf.text.pdf.parser.RectCaptureHandler.Capture c :
+            org.openpdf.text.pdf.parser.RectCaptureHandler.capturePage(reader, p)) {
+          boolean lineStartsInBand =
+              c.x0 >= rect.x0() - 2f
+                  && c.x0 <= rect.x1() + 2f
+                  && c.baseline >= rect.y0() - 2f
+                  && c.baseline <= rect.y1() + 2f;
+          if (!lineStartsInBand) {
+            continue;
+          }
+          String s = c.text.replaceAll("\\s+", "");
+          if (s.isEmpty() || !twoLineValue.contains(s)) {
+            continue;
+          }
+          valueSegments++;
+          baselines.add(c.baseline);
+        }
+      }
+    }
+    assertTrue(valueSegments > 0, "值段未被透镜捕获（rect 带内 0 命中）");
+    assertTrue(baselines.size() >= 2, "前置：超宽值须换行（独立基线数 " + baselines.size() + " < 2）");
+    float topInkGap = rect.y1() - (baselines.last() + fs * bboxUry);
+    float bottomInkGap = (baselines.first() + fs * bboxLly) - rect.y0();
+    assertTrue(
+        Math.abs(topInkGap - bottomInkGap) <= 3f,
+        "折行块须垂直居中：墨迹顶隙 "
+            + topInkGap
+            + "pt vs 底隙 "
+            + bottomInkGap
+            + "pt（fs="
+            + fs
+            + " 行数="
+            + lines
+            + " 块高="
+            + lines * fs * leadingFactor
+            + " rectH="
+            + (rect.y1() - rect.y0())
+            + "）");
+  }
+
   @Test
   @Fn({"M01.F01.I01"})
   void shortValueLeavesFieldFlagsUntouched() throws IOException {
