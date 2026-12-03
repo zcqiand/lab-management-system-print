@@ -23,6 +23,9 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtValidationException;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 /**
  * 鉴权基座（fn-ID: M01.F03.I03）——requireTenant 家族 springboot 同款：oauth2 resource server（JWT）+ 全端点
@@ -71,6 +74,15 @@ public class AuthConfig {
   private String jwtIssuer;
 
   /**
+   * CORS 白名单（SPA 直连批 2026-12-03；env {@code LAB_CORS_ALLOWED_ORIGINS}，家族 §6 对称纪律——rules requireEnv /
+   * springboot lab.cors.allowed-origins 同键）。逗号分隔 origin 白名单；property 无默认——缺失即启动失败 （ADR-0019，与
+   * lab.jwt.* 同纪律）。消费方=react/vue SPA 浏览器跨域直连（dev localhost:5202/5203、prod
+   * lab-react/lab-vue.xiangru.uk）；nextjs 同源代理面不涉 CORS。
+   */
+  @Value("${lab.cors.allowed-origins}")
+  private String corsAllowedOriginsCsv;
+
+  /**
    * requireTenant（家族同款）：从 Bearer JWT 解出 tenant_id claim；缺失即 403（token 有效但无租户身份——ADR-0019）。
    *
    * @param jwt resource server 解出的 token（authenticated 面恒非 null）
@@ -91,6 +103,7 @@ public class AuthConfig {
   @Bean
   SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
     http.csrf(csrf -> csrf.disable())
+        .cors(cors -> cors.configurationSource(corsConfigurationSource()))
         .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .authorizeHttpRequests(
             authz ->
@@ -118,6 +131,29 @@ public class AuthConfig {
                                 "FORBIDDEN",
                                 "insufficient permissions")));
     return http.build();
+  }
+
+  /**
+   * CORS 配置源（家族 springboot X05 SecurityConfig 同款形状）：CSV 白名单逐条 trim 放行、method/header 全放、
+   * allowCredentials=true——react axios 全局 withCredentials=true 时浏览器要求响应带
+   * Access-Control-Allow-Credentials:true，origin 已是显式白名单（非 *），与 credentials 组合合规。白名单外 origin：Spring
+   * Security CorsFilter 403，且不带 Allow-Origin 头。
+   */
+  @Bean
+  CorsConfigurationSource corsConfigurationSource() {
+    CorsConfiguration config = new CorsConfiguration();
+    for (String origin : corsAllowedOriginsCsv.split(",")) {
+      String trimmed = origin.trim();
+      if (!trimmed.isEmpty()) {
+        config.addAllowedOrigin(trimmed);
+      }
+    }
+    config.addAllowedMethod("*");
+    config.addAllowedHeader("*");
+    config.setAllowCredentials(true);
+    UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+    source.registerCorsConfiguration("/**", config);
+    return source;
   }
 
   /**

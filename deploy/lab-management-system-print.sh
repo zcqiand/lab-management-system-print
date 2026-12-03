@@ -10,8 +10,9 @@
 #
 # 与姊妹仓 lab-management-system-rules.sh 的差异:
 #   - 运行时 springboot 家族形态 fat jar（temurin 21-jre-jammy + java -jar）
-#   - env 契约 3 key = .env.example 全集（SERVER_PORT + LAB_JWT_SECRET +
-#     LAB_JWT_ISSUER）。无 PG 面——无状态纯渲染器，不连库不存档。
+#   - env 契约 4 key = .env.example 全集（SERVER_PORT + LAB_JWT_SECRET +
+#     LAB_JWT_ISSUER + LAB_CORS_ALLOWED_ORIGINS）。无 PG 面——无状态纯渲染器，
+#     不连库不存档；CORS 白名单=react/vue SPA 浏览器直连（SPA 直连批 2026-12-03）。
 #   - 探针打 /actuator/health（家族统一姿态；SecurityConfig permitAll）
 #
 # 【双源一致性】LAB_JWT_SECRET：nextjs（lab-nextjs 代理签发服务 token）与
@@ -44,7 +45,7 @@ if [ -z "$USERNAME" ] || [ -z "$PASSWORD" ]; then
   exit 2
 fi
 
-# print.env 自举: env 契约 = .env.example 全集 3 key（L0.5 deploy parity 比对基线）。
+# print.env 自举: env 契约 = .env.example 全集 4 key（L0.5 deploy parity 比对基线）。
 # secret 类缺转发 = fail fast（suite 硬规则 §1 纪律；textrpg v2.0.1 五键先例）。
 if [ -z "${LAB_JWT_SECRET:-}" ]; then
   echo "ERROR: LAB_JWT_SECRET secret required (CI envs 转发;JWT 验签 ≥32 字节 fail-fast)" >&2
@@ -57,6 +58,7 @@ if [ ! -f "$BASE/print.env" ]; then
     printf 'SERVER_PORT=5215\n'
     printf 'LAB_JWT_SECRET=%s\n' "$LAB_JWT_SECRET"
     printf 'LAB_JWT_ISSUER=lab-management-system\n'
+    printf 'LAB_CORS_ALLOWED_ORIGINS=https://lab-react.xiangru.uk,https://lab-vue.xiangru.uk\n'
   } > "$BASE/print.env"
   chown deploy:deploy "$BASE/print.env" 2>/dev/null || true
   chmod 600 "$BASE/print.env"
@@ -79,6 +81,7 @@ append_if_missing() {
 append_if_missing SERVER_PORT '5215'
 append_if_missing LAB_JWT_SECRET "$LAB_JWT_SECRET"
 append_if_missing LAB_JWT_ISSUER 'lab-management-system'
+append_if_missing LAB_CORS_ALLOWED_ORIGINS 'https://lab-react.xiangru.uk,https://lab-vue.xiangru.uk'
 
 # nginx vhost 重渲染(每次 deploy 都跑,ADR-0018:容器端口变了 vhost 必须跟)。
 # 模板每次都从 master 拉最新 —— VPS 本地老模板会渲染出老端口全家族 502(2026-09-03 事故)。

@@ -3,8 +3,10 @@ package io.xr.harness;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -47,6 +49,9 @@ import org.springframework.test.web.servlet.MvcResult;
     properties = {
       "lab.jwt.secret=test-key-32-bytes-minimum-length!",
       "lab.jwt.issuer=lab-management-system",
+      // CORS 白名单（SPA 直连批）：test 面含 react/vue dev origin 各一——
+      // property 无默认（ADR-0019），缺行 = context 启动即红。
+      "lab.cors.allowed-origins=http://localhost:5202,http://localhost:5203",
     })
 @AutoConfigureMockMvc
 class PrintApiTest {
@@ -311,5 +316,46 @@ class PrintApiTest {
     mvc.perform(get(TEMPLATES_URL + "/999/schema").header("Authorization", bearer(token)))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("TEMPLATE_NOT_FOUND"));
+  }
+
+  // —— CORS 白名单（SPA 直连批 2026-12-03；家族 LAB_CORS_ALLOWED_ORIGINS 对称纪律） ——
+  // react/vue SPA 直连本服务（print 不再只被 nextjs 同源代理消费），浏览器跨域面须显式
+  // 白名单放行：env LAB_CORS_ALLOWED_ORIGINS（property lab.cors.allowed-origins，无默认
+  // 缺失即启动失败，ADR-0019 与 lab.jwt.* 同纪律）。
+
+  /** 白名单 origin preflight（OPTIONS 预检）放行：200 + 回显 Allow-Origin。 */
+  @Test
+  void corsPreflightWhitelistedOriginAllowed() throws Exception {
+    mvc.perform(
+            options(TEMPLATES_URL)
+                .header("Origin", "http://localhost:5202")
+                .header("Access-Control-Request-Method", "GET")
+                .header("Access-Control-Request-Headers", "authorization"))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5202"))
+        .andExpect(header().string("Access-Control-Allow-Credentials", "true"));
+  }
+
+  /** 白名单外 origin preflight 拒绝：无 Allow-Origin 头（Spring Security 403）。 */
+  @Test
+  void corsPreflightNonWhitelistedOriginDenied() throws Exception {
+    mvc.perform(
+            options(TEMPLATES_URL)
+                .header("Origin", "https://evil.example")
+                .header("Access-Control-Request-Method", "GET"))
+        .andExpect(status().isForbidden())
+        .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+  }
+
+  /** 白名单 origin 真跨域 GET（带 Bearer）响应带 Allow-Origin——SPA blob 消费面。 */
+  @Test
+  void corsActualGetWhitelistedOriginEchoesAllowOrigin() throws Exception {
+    String token = mintToken("TENANT-001");
+    mvc.perform(
+            get(TEMPLATES_URL)
+                .header("Origin", "http://localhost:5203")
+                .header("Authorization", bearer(token)))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5203"));
   }
 }

@@ -1,25 +1,24 @@
 {
-  "current_task": "print 报告预览全波收官（2026-12-02）：修复批+模板波 30/30+docx 源修批全部审查 PASS，用户浏览器终验通过（『可以了』）",
+  "current_task": "multiline 折行块垂直居中批收官（2026-12-03，用户令）：内核 extraMarginTop=dy 机制落地，红目击→绿→30 模板确定性复验全过，门 L0-L5 全绿",
   "done": [
-    "HS256 验签接线（家族真 token，print ee73380 已推）+ CT HS256 直铸（65b4df2 已推）",
-    "修复批②③④⑤（print 08bf858 + nextjs 4051697，审查 PASS）",
-    "「88 域空白」根因=陈旧 bundle；模板波试点→量产→修复 8 件收口，30/30 上链（print 至 1ba0fc0）",
-    "docx 源修批（print b4a54c3+c302dbb / nextjs d2bdf1d / shared 84150f7 人批追认）：7 件空白页治本（101=2 页）+28 件首页上提 y=95pt（R24 对移）+探针两门永久化（页数对账+零 marker）+R25 页心之争收口（内核本就真页心 0.00pt，偏右=探针形状伪象）——审查 PASS",
-    "用户浏览器终验通过（2026-12-02『可以了』）"
+    "根因定谳：OpenPDF multiline 外观天生顶锚（TextField multiline 分支首基线=offsetX+h−BBOXURY），折行块钉盒顶；单行分支有居中数学，折行域没有",
+    "红目击：2 行块墨迹顶隙 −4.58pt vs 底隙 39.41pt（_work/red-evidence-centering.txt）；探针值人群注记——50 字 OVERWIDE_VALUE 被 R23 缩到块高≈盒高 dy≈0 不是断言人群，改「恰折 2 行」值",
+    "实现：填域环 multiline 域 setField 前 form.setExtraMargin(0, dy=(rectH−wrappedLineCount×fs×AWT_ASCENT)/2)，setExtraMargin(0,0) 用后即复位（单行分支同样消费 extraMarginTop，不复位=后续单行域下坠）；块高>盒高（R23 floor 人群）dy=0 零触碰",
+    "全 30 模板重渲染+双渲染字节等价 ALL-PASS（_work/RenderAll.java 探针）；105 批前/批后 PNG 对照——窄列折行块批后居中、R23 floor 溢出面零变化",
+    "新钉 overwideMultilineValueVerticallyCenteredInTallRect（M01.F01.I01）trace 再生；门 L0-L5 exit 0；CHANGELOG 落档"
   ],
-  "next": "print deploy 链批立项（502 包装+fetch 超时随批不得再延）；四仓推送+suite gitlink 推进人安排；下批随手清偿挂账（probe② 读 src 真源/fitFontSize 守卫/GRID_SEED_TOL 拆名/MARKER_RE 前瞻面/105 docx worktree checkout）",
+  "next": "①suite gitlink push（本地 3cbfca1 在册）；②挂账照录：render 400 契约登记 / pdf-lib 退役 / CT CONTRACT_TARGETS 手改（均人批另批）",
   "open_questions": [
-    "下批随手清偿：probe② 改读 src 真源 / fitFontSize wrapWidth≤0 守卫 / GRID_SEED_TOL 拆名 / .mjs 死分支注释 / fitFontSize javadoc 升版锚",
-    "render 400 BAD_REQUEST 契约登记（shared 树人批另批）+ print 嵌套数组宽于契约裁定同批",
+    "render 400 BAD_REQUEST 契约登记（shared 树人批另批）",
     "pdf-lib 五件套退役（人批另批）",
-    "CT stack.json CONTRACT_TARGETS 手改（,print）——hook 拦模型改，等人",
-    "nextjs/suite 推送节奏（本地含平行批未推 commit）"
+    "CT stack.json CONTRACT_TARGETS 手改（,print）——等人",
+    "probe② 改读 src 真源 / fitFontSize wrapWidth≤0 守卫等下批随手清偿项"
   ],
   "dont": [
-    "别再引用「17/89 漏印」——已退役；「88 域空白」=陈旧 bundle 指纹别当代码伤排",
-    "5215/5201 是控制器服务（b33smm3j8 / btozt4r0d），实现者代理不得动；停后必查孤儿进程（TaskStop 杀不死子进程）",
-    "写测试改测试后先跑 trace_cmd 再全门",
-    "TaskStop 停服务前别 rm .next（先停服务）",
-    "禁 sed -i 直写仓内文件（量产批自首形状，简报已明令）"
+    "extraMarginTop 单行分支也消费——multiline 用后必须 setExtraMargin(0,0) 复位，否则后续单行域整体下坠",
+    "居中探针值要选「折行后块高≪盒高」人群：50 字值被 R23 缩字号后块高≈盒高 dy≈0，断言碰巧平衡是假绿",
+    "RenderAll 对照实验 stash 后必须 mvn compile 再渲染——target/classes 不重编译=对照无效（本批实锤）",
+    "gh secret set --body=- 是字面值；ci.yml 改动 rerun 钉旧 tag commit 须删 tag 重推",
+    "写测试改测试后先跑 trace_cmd 再全门"
   ]
 }
