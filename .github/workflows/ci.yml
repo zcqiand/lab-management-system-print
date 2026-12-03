@@ -81,10 +81,11 @@ jobs:
             set -e
             REPO="${{ github.event.repository.name }}"
             DEPLOY_DIR="/home/deploy/$REPO"
-            if [ ! -d "$DEPLOY_DIR" ]; then
-              mkdir -p "$DEPLOY_DIR"
-            fi
-            # 总是重拉最新 deploy 脚本（脚本 bug fix 立即生效）；nginx 模板由脚本自拉
-            curl -fsSL "https://raw.githubusercontent.com/zcqiand/${REPO}/refs/heads/master/deploy/${REPO}.sh" -o "$REPO.sh"
+            mkdir -p "$DEPLOY_DIR"
             cd "$DEPLOY_DIR"
+            # 总是重拉最新 deploy 脚本（脚本 bug fix 立即生效）；nginx 模板由脚本自拉
+            # （curl 必须在 cd 之后——首航指纹：curl -o 相对 cwd，cd 前落家目录，
+            #  sh 找不到文件 "cannot open <repo>.sh: No such file"）
+            curl -fsSL "https://raw.githubusercontent.com/zcqiand/${REPO}/refs/heads/master/deploy/${REPO}.sh" -o "$REPO.sh"
+            chmod +x "$REPO.sh"
             sh "$REPO.sh" "${{ secrets.DOCKER_USERNAME }}" "${{ secrets.DOCKER_PASSWORD }}" "${{ github.ref_name }}"
