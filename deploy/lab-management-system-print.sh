@@ -12,7 +12,8 @@
 #   - 运行时 springboot 家族形态 fat jar（temurin 21-jre-jammy + java -jar）
 #   - env 契约 4 key = .env.example 全集（SERVER_PORT + LAB_JWT_SECRET +
 #     LAB_JWT_ISSUER + LAB_CORS_ALLOWED_ORIGINS）。无 PG 面——无状态纯渲染器，
-#     不连库不存档；CORS 白名单=react/vue SPA 浏览器直连（SPA 直连批 2026-12-03）。
+#     不连库不存档；CORS 白名单=react/vue/angular SPA 浏览器直连（SPA 直连批
+#     2026-12-03；angular origin 2026-12-07 追加，镜像 8a63d0d 语义）。
 #   - 探针打 /actuator/health（家族统一姿态；SecurityConfig permitAll）
 #
 # 【双源一致性】LAB_JWT_SECRET：nextjs（lab-nextjs 代理签发服务 token）与
@@ -58,7 +59,8 @@ if [ ! -f "$BASE/print.env" ]; then
     printf 'SERVER_PORT=5215\n'
     printf 'LAB_JWT_SECRET=%s\n' "$LAB_JWT_SECRET"
     printf 'LAB_JWT_ISSUER=lab-management-system\n'
-    printf 'LAB_CORS_ALLOWED_ORIGINS=https://lab-react.xiangru.uk,https://lab-vue.xiangru.uk\n'
+    # lab-angular prod origin 2026-12-07 追加（print 渲染 SPA 直连批，X15 槽位）。
+    printf 'LAB_CORS_ALLOWED_ORIGINS=https://lab-react.xiangru.uk,https://lab-vue.xiangru.uk,https://lab-angular.xiangru.uk\n'
   } > "$BASE/print.env"
   chown deploy:deploy "$BASE/print.env" 2>/dev/null || true
   chmod 600 "$BASE/print.env"
@@ -81,7 +83,18 @@ append_if_missing() {
 append_if_missing SERVER_PORT '5215'
 append_if_missing LAB_JWT_SECRET "$LAB_JWT_SECRET"
 append_if_missing LAB_JWT_ISSUER 'lab-management-system'
-append_if_missing LAB_CORS_ALLOWED_ORIGINS 'https://lab-react.xiangru.uk,https://lab-vue.xiangru.uk'
+append_if_missing LAB_CORS_ALLOWED_ORIGINS 'https://lab-react.xiangru.uk,https://lab-vue.xiangru.uk,https://lab-angular.xiangru.uk'
+
+# origin 级无损追加（lab-nextjs 30cdb3d 同款形状）：lab 三前端都可跨源直连本服务，
+# 存量 env-file 缺哪个 origin 就补哪个（不整值覆盖，运维手工 origin 保留）。
+for cors_origin in "https://lab-react.xiangru.uk" \
+                   "https://lab-vue.xiangru.uk" \
+                   "https://lab-angular.xiangru.uk"; do
+  if grep -q '^LAB_CORS_ALLOWED_ORIGINS=' "$BASE/print.env" && ! grep '^LAB_CORS_ALLOWED_ORIGINS=' "$BASE/print.env" | grep -qF "$cors_origin"; then
+    sed -i "s#^\(LAB_CORS_ALLOWED_ORIGINS=.*\)#\1,${cors_origin}#" "$BASE/print.env"
+    echo "→ reconcile LAB_CORS_ALLOWED_ORIGINS: 追加缺失 origin ${cors_origin}（origin 级，不整值覆盖）"
+  fi
+done
 
 # nginx vhost 重渲染(每次 deploy 都跑,ADR-0018:容器端口变了 vhost 必须跟)。
 # 模板每次都从 master 拉最新 —— VPS 本地老模板会渲染出老端口全家族 502(2026-09-03 事故)。
