@@ -1,13 +1,11 @@
 {
-  "current_task": "multiline 折行块垂直居中批收官（2026-12-03，用户令）：内核 extraMarginTop=dy 机制落地，红目击→绿→30 模板确定性复验全过，门 L0-L5 全绿",
+  "current_task": "switcher 七栈同步批收口——tag v0.1.4-20261210 deploy 收官（2026-12-10）：CORS reconcile 生效波（e742dfa 三处+origin 级 loop 随 tag 落 prod），run 48446041030 success，prod 三探全绿",
   "done": [
-    "根因定谳：OpenPDF multiline 外观天生顶锚（TextField multiline 分支首基线=offsetX+h−BBOXURY），折行块钉盒顶；单行分支有居中数学，折行域没有",
-    "红目击：2 行块墨迹顶隙 −4.58pt vs 底隙 39.41pt（_work/red-evidence-centering.txt）；探针值人群注记——50 字 OVERWIDE_VALUE 被 R23 缩到块高≈盒高 dy≈0 不是断言人群，改「恰折 2 行」值",
-    "实现：填域环 multiline 域 setField 前 form.setExtraMargin(0, dy=(rectH−wrappedLineCount×fs×AWT_ASCENT)/2)，setExtraMargin(0,0) 用后即复位（单行分支同样消费 extraMarginTop，不复位=后续单行域下坠）；块高>盒高（R23 floor 人群）dy=0 零触碰",
-    "全 30 模板重渲染+双渲染字节等价 ALL-PASS（_work/RenderAll.java 探针）；105 批前/批后 PNG 对照——窄列折行块批后居中、R23 floor 溢出面零变化",
-    "新钉 overwideMultilineValueVerticallyCenteredInTallRect（M01.F01.I01）trace 再生；门 L0-L5 exit 0；CHANGELOG 落档"
+    "tag v0.1.4-20261210（打在 23a150a）CI test+deploy 双 job success（run 48446041030）——e742dfa CORS 三处+origin 级 reconcile loop 随本 tag 落 prod env-file",
+    "prod 实证：/actuator/health 200；preflight Origin=lab-angular 200（reconcile 补装 origin 生效硬证）；preflight Origin=lab-react 200 不回归",
+    "sync-ledger 2.x lab 表四仓收口：shared 100%（4bd07fc 0000 refresh）/go 100%（v0.2.6）/kotlin 100%（7c57f24 loop+v0.2.2）/print 本行 100%"
   ],
-  "next": "①suite gitlink push（本地 3cbfca1 在册）；②挂账照录：render 400 契约登记 / pdf-lib 退役 / CT CONTRACT_TARGETS 手改（均人批另批）",
+  "next": "无挂账。候选下批：render 400 契约登记 / pdf-lib 退役 / CT CONTRACT_TARGETS 手改（均人批另批）",
   "open_questions": [
     "render 400 BAD_REQUEST 契约登记（shared 树人批另批）",
     "pdf-lib 五件套退役（人批另批）",
@@ -20,5 +18,6 @@
     "RenderAll 对照实验 stash 后必须 mvn compile 再渲染——target/classes 不重编译=对照无效（本批实锤）",
     "gh secret set --body=- 是字面值；ci.yml 改动 rerun 钉旧 tag commit 须删 tag 重推",
     "写测试改测试后先跑 trace_cmd 再全门"
-  ]
+  ],
+  "last_gate_passed_at": "2026-12-10"
 }
