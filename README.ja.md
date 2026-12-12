@@ -1,6 +1,6 @@
 # レポート印刷サービス
 
-[简体中文](README.md) | [繁體中文](README.zh-TW.md) | [English](README.en.md) | 日本語
+[English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | 日本語
 
 レポート印刷サービス（`lab-management-system-print`）——システムの位置づけを一言で（未定）。
 
