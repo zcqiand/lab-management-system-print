@@ -49,9 +49,9 @@ import org.springframework.test.web.servlet.MvcResult;
     properties = {
       "lab.jwt.secret=test-key-32-bytes-minimum-length!",
       "lab.jwt.issuer=lab-management-system",
-      // CORS 白名单（SPA 直连批）：test 面含 react/vue dev origin 各一——
+      // CORS 白名单（SPA 直连批）：test 面含 react/vue/flutter dev origin 各一——
       // property 无默认（ADR-0019），缺行 = context 启动即红。
-      "lab.cors.allowed-origins=http://localhost:5202,http://localhost:5203",
+      "lab.cors.allowed-origins=http://localhost:5202,http://localhost:5203,http://localhost:5208",
     })
 @AutoConfigureMockMvc
 class PrintApiTest {
@@ -345,6 +345,19 @@ class PrintApiTest {
                 .header("Access-Control-Request-Method", "GET"))
         .andExpect(status().isForbidden())
         .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+  }
+
+  /** flutter dev origin（5208，表单镜像批 2026-12-13 追加）preflight 放行回显。 */
+  @Test
+  void corsPreflightFlutterOriginAllowed() throws Exception {
+    mvc.perform(
+            options(TEMPLATES_URL)
+                .header("Origin", "http://localhost:5208")
+                .header("Access-Control-Request-Method", "GET")
+                .header("Access-Control-Request-Headers", "authorization"))
+        .andExpect(status().isOk())
+        .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5208"))
+        .andExpect(header().string("Access-Control-Allow-Credentials", "true"));
   }
 
   /** 白名单 origin 真跨域 GET（带 Bearer）响应带 Allow-Origin——SPA blob 消费面。 */
