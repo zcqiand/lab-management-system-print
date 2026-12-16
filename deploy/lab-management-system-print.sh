@@ -85,6 +85,26 @@ append_if_missing LAB_JWT_SECRET "$LAB_JWT_SECRET"
 append_if_missing LAB_JWT_ISSUER 'lab-management-system'
 append_if_missing LAB_CORS_ALLOWED_ORIGINS 'https://lab-react.xiangru.uk,https://lab-vue.xiangru.uk,https://lab-angular.xiangru.uk'
 
+# 【LAB_JWT_SECRET 双源 reconcile（2026-12-16，rules prod 401 事故同构防复发）】
+# print 验签必须跟随签发方 nextjs：rules 侧人工比对纪律已实付失效（GitHub
+# secret 与 nextjs VPS lab.env 两独立随机值漂移）——本块每次 deploy 读 nextjs
+# lab.env 真值逐字比对，不一致原位改写（容器随后重建即生效）；nextjs lab.env
+# 缺失 = fail fast 禁兜底（ADR-0019）。rules 仓 56eb6c7 同款形状。
+NEXTJS_LAB_ENV=/home/deploy/lab-management-system-nextjs/lab.env
+if [ ! -f "$NEXTJS_LAB_ENV" ] || ! grep -q '^LAB_JWT_SECRET=..*' "$NEXTJS_LAB_ENV"; then
+  echo "ERROR: $NEXTJS_LAB_ENV missing or has no LAB_JWT_SECRET line (nextjs 签发侧真源; reconcile 禁兜底)" >&2
+  exit 1
+fi
+NEXTJS_JWT_SECRET=$(grep '^LAB_JWT_SECRET=' "$NEXTJS_LAB_ENV" | head -1 | cut -d= -f2-)
+PRINT_JWT_SECRET=$(grep '^LAB_JWT_SECRET=' "$BASE/print.env" | head -1 | cut -d= -f2-)
+if [ "$PRINT_JWT_SECRET" != "$NEXTJS_JWT_SECRET" ]; then
+  echo "→ reconcile LAB_JWT_SECRET: print.env → nextjs lab.env 真值（签发/验签同源 by construction）"
+  umask 077
+  sed -i "s#^LAB_JWT_SECRET=.*#LAB_JWT_SECRET=${NEXTJS_JWT_SECRET}#" "$BASE/print.env"
+else
+  echo "→ LAB_JWT_SECRET 已与 nextjs lab.env 同值（reconcile no-op）"
+fi
+
 # origin 级无损追加（lab-nextjs 30cdb3d 同款形状）：lab 三前端都可跨源直连本服务，
 # 存量 env-file 缺哪个 origin 就补哪个（不整值覆盖，运维手工 origin 保留）。
 for cors_origin in "https://lab-react.xiangru.uk" \
