@@ -16,15 +16,11 @@
 #     2026-12-03；angular origin 2026-12-07 追加，镜像 8a63d0d 语义）。
 #   - 探针打 /actuator/health（家族统一姿态；SecurityConfig permitAll）
 #
-# 【双源一致性】LAB_JWT_SECRET：nextjs（lab-nextjs 代理签发服务 token）与
-# print（本仓验签）必须同值——print.env 与 nextjs 的 lab.env 来源不同：
-#   · print 侧 = GitHub secret LAB_JWT_SECRET 经 CI envs 转发（本脚本
-#     fail-fast/自举；2026-12-03 灌入值 = VPS lab.env 真值，同源 by construction）
-#   · nextjs 侧 = /home/deploy/lab-management-system-nextjs/lab.env 现值
-# 不一致时：nextjs 签发的 token print 验签必败 → 报告预览代理 502。
-# 每次改 LAB_JWT_SECRET 后人工比对：
-#   grep '^LAB_JWT_SECRET=' /home/deploy/lab-management-system-nextjs/lab.env \
-#     /home/deploy/lab-management-system-print/print.env
+# 【双源一致性（2026-12-17 起由 deploy 脚本 reconcile 自动保证，退役人工比对）】
+# LAB_JWT_SECRET：nextjs（lab-nextjs 代理签发服务 token）与 print（本仓验签）
+# 必须同值。每次 deploy 强制读 nextjs lab.env 真值改写 print.env（见下方
+# reconcile 块），不一致时改值即生效，无需再人工 grep 比对（原人工比对步骤
+# 2026-12-17 退役——rules 401 事故证明人工比对不可持续）。
 #
 # 前置: deploy 用户需在 docker 组中(sudo usermod -aG docker deploy)。
 #        print.env 由本脚本首启自举（secret 类 key 必须由 CI secrets 转发）。
